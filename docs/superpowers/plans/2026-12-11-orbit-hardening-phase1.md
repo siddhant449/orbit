@@ -15,6 +15,7 @@
 - OpenAI only. Every new model call uses the alias `"extract"` (Luna). No new provider, no new dependency.
 - No Prisma migration. If a task seems to need one, stop and report.
 - Tests and e2e run in mock mode only (`AI_MOCK_MODEL=1`). No paid OpenAI call, no Deepgram call.
+- Every `pnpm` command (install, typecheck, test, build) needs `DATABASE_URL` in the environment because Prisma's config reads it, so run all of them through the wrapper below.
 - Database tests and e2e use the task's own test database: `/home/siddhant/Desktop/kleo-clone/.recon/scripts/with-test-db.sh <name>_test <command>`. A new test database needs `prisma migrate deploy` and `prisma/seed-templates.ts --test` first.
 - e2e is machine-wide serial (one shared Clerk test user, 15 GB RAM): wrap every Playwright run in `flock /home/siddhant/Desktop/kleo-clone/.recon/e2e.flock`, run only the spec file the task names, and stop the dev server afterwards.
 - Never push, deploy, or touch the real database. Never edit `.worktrees/orbit-run`.
@@ -49,7 +50,7 @@ The coordinator merges each wave into `orbit/hardening` and runs `pnpm typecheck
 
 **Files:** none in the repository.
 
-- [ ] **Step 1:** In `.worktrees/orbit-hardening`: `ln -s ../../.env .env && ln -s ../../.env apps/web/.env.local && pnpm install --frozen-lockfile`.
+- [ ] **Step 1:** In `.worktrees/orbit-hardening`: `ln -s ../../.env .env && ln -s ../../.env apps/web/.env.local`, then `with-test-db.sh orbit_hard_test pnpm install --frozen-lockfile` (done 2026-12-11; typecheck baseline is clean, 10 of 10 packages).
 - [ ] **Step 2:** Create and prepare the test database `orbit_hard_test` on the test server (create database, `with-test-db.sh orbit_hard_test pnpm --filter @brandloop/db exec prisma migrate deploy`, then the template seed with `--test`).
 - [ ] **Step 3:** Baseline: `pnpm typecheck && with-test-db.sh orbit_hard_test pnpm test`. Record the result; pre-existing failures are listed in the wave-1 briefs so agents do not chase them.
 
