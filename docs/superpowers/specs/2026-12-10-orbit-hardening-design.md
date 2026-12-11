@@ -38,7 +38,7 @@ Phases 2 to 6 each get their own design and plan. Phases 4 and 5 are gated on ou
 ## Anti-goals
 
 - Safety that refuses honest posts. A founder writing "I'm tired of fake results in marketing" or naming a colleague they are thanking must not be refused.
-- Latency or cost the user feels on every message. Phase 1 may add at most one cheap model call per saved draft or edit in the normal case.
+- Latency or cost the user feels on every message. Phase 1 may add, in the normal case, one small router call per message (run alongside moderation) and one cheap review call per saved draft or edit.
 - "Coming soon" surfaces. A thing is either usable or absent.
 
 ## Constraints
@@ -69,7 +69,7 @@ What makes it ill-defined:
 
 **Chosen by the owner: 3.** Rules can only catch numbers and dates; invented quotes and client names are the failure that would hurt a user's reputation most.
 
-For the harness, two ways were considered: add a router model call that classifies each message (cleaner intent detection, but an extra paid call and delay on every turn), or keep the existing detectors and move every decision into one place. **My call: one place, no new model call**, because cost per turn matters and the orchestrator model already handles the ambiguous cases.
+For the harness, two ways were considered: keep the existing English keyword detectors as the only source of intent, or add a router model call that classifies each message. **Chosen (owner said to continue with the recommendation, 2026-12-11): one plan module, with a router call in Phase 1 and the detectors as its fallback.** The router costs about $0.0002 per message on Luna, runs at the same time as the moderation check that already precedes every reply, and fixes misfires on paraphrases and non-English messages, which today force the wrong first step.
 
 ## Phase 1 design
 
@@ -81,7 +81,9 @@ For the harness, two ways were considered: add a router model call that classifi
 { stage, firstTool, anglesStep, activeTools, researchRequired }
 ```
 
-Stages: `refused`, `picked` (an angle or idea was picked), `answers` (the user answered the writer's questions), `new-post-bare` (angles first), `new-post-directed`, `ideas`, `post-open` (edit, feedback, hooks on the open post), `chat` (anything else). `turn.ts`, `prepareStep`, tool gating and the prompt's per-turn block all read this one object; `gate.ts` and the detectors become inputs to it. The plan is stored in the assistant message's `context` so any turn can be explained afterwards. Behaviour for existing flows must not change: the existing unit and e2e suites are the regression net, plus one table-driven test that pins the plan for each stage.
+Stages: `refused`, `picked` (an angle or idea was picked), `answers` (the user answered the writer's questions), `new-post-bare` (angles first), `new-post-directed`, `ideas`, `post-open` (edit, feedback, hooks on the open post), `chat` (anything else). `turn.ts`, `prepareStep`, tool gating and the prompt's per-turn block all read this one object; `gate.ts` and the detectors become inputs to it. The plan is stored in the assistant message's `context` so any turn can be explained afterwards. Behaviour for existing flows must not change where the detectors were right: the existing unit and e2e suites are the regression net, plus one table-driven test that pins the plan for each stage.
+
+**A1b. The router.** Intent comes from one JSON call on the cheap model, started together with the input moderation call so it adds little or no wait. Input: the user's message, whether a post is open, whether a picker or the writer's questions are pending, and the last assistant line. Output: `{ intent, bareTopic, needsCurrentFacts, asksForAngles, asksForIdeas, language }`, where `intent` is one of new-post, edit-post, feedback, hooks, ideas, question, other. `resolveTurnPlan` combines that with the server facts; server facts always win (a picked option is `picked` whatever the router says; no post open means no edit tools). The router has a 1.5 s timeout: on timeout, error or an invalid answer the existing detectors decide, and the fallback is logged. The router is skipped when the answer is already fixed by server facts (an option pick, a quick link, "Here are my answers:"), and for refused input. In mock mode the scripted client answers with the detectors' result, so offline tests keep today's behaviour. The router's output is data: it selects a stage, it never adds tools the server facts forbid and never bypasses the safety gate.
 
 **A2. Every turn ends in one outcome.** After the stream ends the server classifies the turn as exactly one of: `reply` (non-empty text), `picker`, `questions`, `post-created`, `post-edited`, `refused` (the input was refused, or the reply was retracted), `stopped` (the user pressed Stop), `timed-out`, `failed`, `incomplete`. The intentional stops (a picker shown, ideas shown, the server's closing line) are never `incomplete`. Only when the model finished with no text and no visible result, or hit the step or length limit with nothing visible, does the server append a fixed line and mark the turn `incomplete`:
 
@@ -161,7 +163,7 @@ The page code stays in the repository; only reachability changes, so Phases 4 to
 
 ## Testing
 
-- Unit: the turn-plan table, outcome classification, the rules fixture, the reviewer's three paths (supported, repaired, needs input) and its failure path, the meter counting every feature, `guardAi`.
+- Unit: the turn-plan table (router answer and detector fallback for each stage, and server facts overriding the router), outcome classification, the rules fixture, the reviewer's three paths (supported, repaired, needs input) and its failure path, the meter counting every feature, `guardAi`.
 - e2e (mock mode), one per goal: (1) an empty-reply turn and a timed-out turn show a notice and Retry, live and after reload, and Retry leaves one user message; (2) a flagged draft is not saved, a flagged reply is retracted live, a connector write with flagged text is refused; (3) a draft with an invented quote ends in the questions panel and no post; (4) a strategy generation and a chat turn both move the same daily total and the cap blocks both; (5) the nav and palette contain no hidden entry and each hidden route is not-found.
 - The existing suites must stay green; flaky database suites are re-run alone.
 
@@ -176,7 +178,7 @@ File layout inside the new modules, the exact wording of rule patterns, the revi
 
 ## Calls I made (not decisions the owner stated)
 
-1. No router model call; one plan module instead.
+1. The router's fields, its 1.5 s timeout and the rule that server facts always win over it.
 2. Live retraction of a flagged reply instead of holding every reply back until it is checked.
 3. Generated content fails closed when the check is down; typed input does not.
 4. Reviewer unavailable: save if the number and date check is clean, and say the claims were not fully checked.
