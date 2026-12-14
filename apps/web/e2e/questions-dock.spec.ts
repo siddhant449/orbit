@@ -90,3 +90,29 @@ test("Escape closes the dock and the plain chat works", async ({ page }) => {
   await box.press("Enter");
   await expect(page.locator('[data-message="user"]').last()).toContainText("Just hello");
 });
+
+test("a draft with an invented quote is not saved", async ({ page }) => {
+  await page.goto("/sign-in");
+  await clerk.signIn({ page, emailAddress: email! });
+  await page.goto("/posts");
+  const postLinks = page.locator('a[href^="/posts/"]');
+  await page.waitForLoadState("networkidle");
+  const before = await postLinks.count();
+
+  await page.goto("/");
+  const box = page.getByLabel("Message", { exact: true });
+  await box.fill("invented quote test: write a post about our launch");
+  await box.press("Enter");
+  await expect(page).toHaveURL(CHAT_URL, { timeout: 30_000 });
+
+  // The reviewer cannot verify the quote, one repair does not remove it, so the dock asks for the real fact.
+  const dock = page.locator("[data-question-dock]");
+  await expect(dock).toBeVisible({ timeout: 40_000 });
+  await expect(dock.locator("[data-question-text]")).toContainText("Dana Reyes");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(page.locator("[data-draft-card]")).toHaveCount(0);
+
+  await page.goto("/posts");
+  await page.waitForLoadState("networkidle");
+  expect(await postLinks.count()).toBe(before);
+});
