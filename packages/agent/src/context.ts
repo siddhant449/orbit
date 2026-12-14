@@ -1,5 +1,7 @@
 import type { AiClient, Embedder } from "@brandloop/ai";
 import type { UIMessageStreamWriter } from "ai";
+import type { TurnPlan } from "./plan";
+import type { Route } from "./router";
 import type { ResearchBrief } from "./research/brief";
 import type { ResearchProvider } from "./research/provider";
 import type { HandoffEnvelope } from "./specialists/envelope";
@@ -39,6 +41,10 @@ export type TurnContext = {
     /** A framework or template the user picked for this message, or null. */
     formatId: string | null;
   };
+  /** The turn plan (stage, forced first tool, tools offered), set once the input is screened and routed. Absent in tests that build a context by hand. */
+  plan?: TurnPlan;
+  /** What the router (or the keyword detectors) made of the message; feeds the prompt's "needs current facts" note. */
+  route?: Route | null;
   /** The angle the user picked from a presentOptions panel this turn, resolved from the stored call; else null. */
   pickedAngle?: { question: string; label: string; brief: string; category?: string | null } | null;
   /** The template each writing handoff was shaped by, keyed by tool call id; createDocument records the use once the post exists. */

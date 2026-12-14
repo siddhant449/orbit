@@ -24,6 +24,7 @@ export function parseCapUsd(input: string): number | null {
 
 export const FEATURE_LABELS: Record<string, string> = {
   chat: "Chat",
+  router: "Routing",
   writing: "Writing",
   editing: "Editing",
   polish: "Polish",

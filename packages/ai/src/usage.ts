@@ -13,7 +13,7 @@ import { estimateCostMicroUsd, limitMessage, type LimitResult } from "./usage-li
  * What: the `feature` option on a call (or the binding's default).
  */
 export const AI_FEATURES = [
-  "chat", "writing", "editing", "polish", "review", "research", "ideas", "hooks", "title", "moderation",
+  "chat", "router", "writing", "editing", "polish", "review", "research", "ideas", "hooks", "title", "moderation",
   "memory-learning", "style-learning", "style-extract", "template-from-post", "strategy", "onboarding", "images", "embeddings", "other",
 ] as const;
 export type AiFeature = (typeof AI_FEATURES)[number];

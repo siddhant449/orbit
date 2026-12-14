@@ -18,13 +18,22 @@ const ASK_ANGLES_OPEN_POST = /\b(?:angles?|directions?)\b/i;
 const DIRECTION = /\b(?:why|how|when|what|who|should|shouldn'?t|because|vs\.?|versus|difference|for|to|that|but|not|skip|arguing|against|about how|and)\b|\d|[?:;,\n"“]/i;
 
 /** A NEW post asked for with only a topic: "create a post on llm", "write a post about hiring", "post on pricing". */
-function bareTopic(text: string): boolean {
+export function isBareTopic(text: string): boolean {
   const t = text.trim();
   if (/\n/.test(t) || /\bshape\s*:/i.test(t)) return false;
   const m = /^(?:(?:please\s+)?(?:can you\s+)?(?:create|write|make|draft)\s+(?:me\s+)?(?:a|the|my)?\s*(?:linkedin\s+)?post\s+(?:on|about)|(?:a\s+)?(?:linkedin\s+)?post\s+(?:on|about))\s+(.+?)[.!]*$/i.exec(t);
   const subject = m?.[1]?.trim();
   if (!subject) return false;
   return subject.split(/\s+/).length <= 6 && !DIRECTION.test(subject);
+}
+
+/** Hook, opening-line and first-line requests. */
+export const wantsHooks = (text: string): boolean => HOOKS.test(text);
+
+/** An explicit ask for angles, suggestions, options or directions; with a post open only angles/directions count. */
+export function asksForAngles(text: string, hasPost: boolean): boolean {
+  if (hasPost) return ASK_ANGLES_OPEN_POST.test(text) && ASK_ANGLES.some((re) => re.test(text));
+  return ASK_ANGLES.some((re) => re.test(text));
 }
 
 /**
@@ -37,6 +46,6 @@ export function wantsAnglesPanel(input: { userText: string; pickedAngle: boolean
   if (!text || input.pickedAngle) return false;
   if (/^Here are my answers:/.test(text)) return false;
   if (isIdeasRequest(text) || HOOKS.test(text)) return false;
-  if (input.hasPost) return ASK_ANGLES_OPEN_POST.test(text) && ASK_ANGLES.some((re) => re.test(text));
-  return ASK_ANGLES.some((re) => re.test(text)) || bareTopic(text);
+  if (input.hasPost) return asksForAngles(text, true);
+  return asksForAngles(text, false) || isBareTopic(text);
 }

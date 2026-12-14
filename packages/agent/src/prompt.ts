@@ -197,7 +197,8 @@ export async function loadPromptInput(ctx: TurnContext, activeTask: ActiveTask |
       knowledge,
       webSearchEnabled: ctx.selections.webSearchEnabled,
       quickLinkKey: ctx.selections.quickLinkKey,
-      timelyBlocked: !ctx.selections.webSearchEnabled && !ctx.pickedAngle && !isIdeasRequest(ctx.userText) && isTimely(ctx.userText).timely,
+      // The plan decides when it has one (the router's reading); the keyword detectors cover a hand-built context.
+      timelyBlocked: !ctx.selections.webSearchEnabled && !ctx.pickedAngle && (ctx.plan ? ctx.plan.stage !== "ideas" && Boolean(ctx.route?.needsCurrentFacts) : !isIdeasRequest(ctx.userText) && isTimely(ctx.userText).timely),
     },
     document: ctx.documentRef.current,
     pickedAngle: ctx.pickedAngle ?? null,

@@ -5,11 +5,11 @@ import {
   getChatDocument,
   getOrCreateChat,
   isStopRequested,
-  lastAssistantContext,
   listMessages,
   releaseRun,
   saveAssistantMessage,
   saveUserMessage,
+  supersedeReply,
 } from "@brandloop/db";
 import {
   convertToModelMessages,
@@ -17,7 +17,6 @@ import {
   createUIMessageStreamResponse,
   InvalidToolInputError,
   NoSuchToolError,
-  hasToolCall,
   stepCountIs,
   type StopCondition,
   streamText,
@@ -27,15 +26,17 @@ import {
   type UIMessageStreamWriter,
 } from "ai";
 import type { ResearchProvider } from "./research/provider";
-import { isTimely } from "./research/timely";
-import { wantsAnglesPanel } from "./writing/angles-intent";
 import { randomUUID } from "node:crypto";
 import type { TurnContext, VisualsToolDeps } from "./context";
 import { closingLine } from "./closing";
-import { windowHistory } from "./history";
+import { trimLongUserMessage, windowHistory } from "./history";
 import { nextActiveTask, type TurnOutcome } from "./ledger";
 import { LIMITS } from "./limits";
-import { cleanSource, screenGenerated, screenUserText, type ChatSafety, type Screen } from "./safety";
+import { classifyOutcome, NOTICE, RETRYABLE, validPickerOutput, type Outcome } from "./outcome";
+import { asksForSources, resolveTurnPlan, type TurnPlan } from "./plan";
+import { detectRoute, routeMessage, type Route } from "./router";
+import { isServerWrittenText } from "./server-text";
+import { cleanSource, policyScreen, screenGenerated, screenUserText, type ChatSafety, type Screen } from "./safety";
 import { scriptedModel } from "./mock";
 import { finalizeAbortedParts, toStoredParts } from "./persist";
 import { buildSystemPrompt, loadPromptInput } from "./prompt";
@@ -43,7 +44,6 @@ import type { RunRegistry } from "./registry";
 import { titleChat } from "./title";
 import { isAbort } from "./tools/run";
 import { buildTools, type ChatUIMessage } from "./tools";
-import { gatedToolNames } from "./tools/gate";
 import { resolveOptionPick, resolveTypedPick } from "./tools/options";
 import { ActiveTaskSchema, type ActiveTask, type ChatRequestBody, type MessageMetadata } from "./types";
 
@@ -84,8 +84,24 @@ const CHAT_ERRORS = {
   message_id_conflict: { status: 400, cause: "That message id belongs to another message." },
 } as const;
 
-/** A retried POST that must not run again: the message already has a reply, or it isn't the newest. */
+/** A retried POST that must not run again: the message already has a good reply, or it isn't the newest. */
 class TurnComplete extends Error {}
+
+/** The request is turned away after the lock was taken (a limit denial): the response is sent as it is. */
+class TurnDenied extends Error {
+  constructor(readonly response: Response) {
+    super("turn denied");
+  }
+}
+
+/** The 429 or 503 for a denied limit check. */
+function limitResponse(denied: Extract<LimitResult, { ok: false }>): Response {
+  const unavailable = denied.kind === "unavailable";
+  return Response.json(
+    { code: unavailable ? "limits_unavailable" : denied.kind === "rate" ? "rate_limited" : "daily_limit", cause: limitMessage(denied), error: limitMessage(denied), retryAfterSec: denied.retryAfterSec },
+    { status: unavailable ? 503 : 429, headers: { "Retry-After": String(denied.retryAfterSec) } },
+  );
+}
 
 /** A tool body threw something unexpected. Carries only the tool name to the stream. */
 class ToolStepError extends Error {
@@ -194,6 +210,70 @@ function withRetraction<T extends { type: string }>(source: ReadableStream<T>, d
   );
 }
 
+/**
+ * The turn's last stage (spec A2): at the stream's `finish` (or `abort`) it works out the one outcome from what went
+ * through, appends the fixed notice for an incomplete or timed-out turn (and the trimmed-input note), and sends the
+ * outcome as message metadata, so the live message and the stored one say the same. Runs after the retraction stage,
+ * so a retracted reply reads as refused.
+ */
+function withOutcome<T extends { type: string }>(
+  source: ReadableStream<T>,
+  o: {
+    id: string;
+    refusedInput: boolean;
+    trimmed: boolean;
+    failed: () => boolean;
+    timedOut: () => boolean;
+    stepLimitHit: () => boolean;
+    onOutcome: (outcome: Outcome) => void;
+  },
+): ReadableStream<T> {
+  let text = "";
+  let retracted = false;
+  const tools = new Map<string, { type: string; state: string; output?: unknown }>();
+  return source.pipeThrough(
+    new TransformStream<T, T>({
+      transform(chunk, controller) {
+        const c = chunk as unknown as { type: string; delta?: unknown; toolCallId?: unknown; toolName?: unknown; output?: unknown; finishReason?: unknown };
+        if (c.type === "text-delta" && typeof c.delta === "string") text += c.delta;
+        else if (c.type === "data-retract") retracted = true;
+        else if (typeof c.toolCallId === "string" && c.type.startsWith("tool-")) {
+          const known = tools.get(c.toolCallId);
+          const name = typeof c.toolName === "string" ? c.toolName : undefined;
+          if (c.type === "tool-output-available") tools.set(c.toolCallId, { type: known?.type ?? "tool-unknown", state: "output-available", output: c.output });
+          else if (c.type === "tool-output-error" || c.type === "tool-input-error") tools.set(c.toolCallId, { type: known?.type ?? (name ? `tool-${name}` : "tool-unknown"), state: "output-error" });
+          else if (name && !known) tools.set(c.toolCallId, { type: `tool-${name}`, state: "input-available" });
+          else if (name && known) known.type = `tool-${name}`;
+        }
+        if (c.type === "finish" || c.type === "abort") {
+          const finish = c.type === "abort" ? "aborted" : o.failed() ? "error" : "stop";
+          const parts = [...(text.trim() ? [{ type: "text", text, state: "done" }] : []), ...tools.values()] as unknown as Part[];
+          const outcome = classifyOutcome({ finish, timedOut: o.timedOut(), refused: o.refusedInput || retracted, parts, finishReason: typeof c.finishReason === "string" ? c.finishReason : undefined, stepLimitHit: o.stepLimitHit() });
+          const notices: string[] = [];
+          if (outcome === "incomplete") notices.push(NOTICE.incomplete);
+          if (outcome === "timed-out") notices.push(NOTICE["timed-out"]);
+          if (o.trimmed && ["reply", "picker", "questions", "post-created", "post-edited", "incomplete"].includes(outcome)) notices.push(NOTICE.trimmed);
+          notices.forEach((line, i) => {
+            const textId = `${o.id}-notice-${i}`;
+            for (const part of [{ type: "text-start", id: textId }, { type: "text-delta", id: textId, delta: line }, { type: "text-end", id: textId }]) controller.enqueue(part as unknown as T);
+          });
+          controller.enqueue({ type: "message-metadata", messageMetadata: { outcome } } as unknown as T);
+          o.onOutcome(outcome);
+        }
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+}
+
+/** A stored reply the user may replace by sending the same message again: it failed, was stopped, timed out or came out empty. */
+function isRetryableReply(context: unknown): boolean {
+  const c = (context ?? {}) as { outcome?: unknown; finish?: unknown; refused?: unknown };
+  if (typeof c.outcome === "string") return (RETRYABLE as ReadonlySet<string>).has(c.outcome);
+  // Stored before outcomes existed: by how the stream ended.
+  return c.refused !== true && (c.finish === "error" || c.finish === "aborted");
+}
+
 /** Maps a db `ChatError` to its response. `activeTurn` may be missing on a contended 409. */
 export function chatErrorResponse(err: ChatError): Response {
   const { status, cause } = CHAT_ERRORS[err.code];
@@ -257,6 +337,13 @@ function toolResults(parts: Part[]): TurnOutcome["toolResults"] {
   return out;
 }
 
+/** The last non-empty line of the newest assistant message in the window, for the router. */
+function lastLine(window: ChatUIMessage[]): string {
+  const m = [...window].reverse().find((x) => x.role === "assistant");
+  const text = m ? textOf(m.parts as Part[]) : "";
+  return text.split("\n").filter((l) => l.trim()).at(-1)?.trim() ?? "";
+}
+
 const textOf = (parts: Part[]) =>
   parts
     .filter((p): p is Extract<Part, { type: "text" }> => p.type === "text")
@@ -297,26 +384,18 @@ export async function runChatTurn(
     );
   }
 
-  // An admin paused AI for this account: refuse before the message is stored or any model is called.
-  // A database or counter error in either check answers "briefly unavailable" (503), never a 500.
+  // An admin paused AI for this account: refuse before anything is stored or any model is called. A database or counter
+  // error answers "briefly unavailable" (503), never a 500. The rate and budget charge comes later, once the lock is held
+  // and the request is known to be a turn that will run (see prepareTurn).
   let blocked: boolean | undefined;
-  let denied: LimitResult | undefined;
   try {
     blocked = await deps.safety?.isBlocked?.(userId);
-    if (!blocked) denied = await deps.safety?.check(profileId, userId);
   } catch (err) {
     log("usage check failed", err);
-    denied = { ok: false, kind: "unavailable", retryAfterSec: 60 };
+    return limitResponse({ ok: false, kind: "unavailable", retryAfterSec: 60 });
   }
   if (blocked) {
     return Response.json({ code: "ai_paused", cause: AI_PAUSED_MESSAGE, error: AI_PAUSED_MESSAGE }, { status: 403 });
-  }
-  if (denied && !denied.ok) {
-    const unavailable = denied.kind === "unavailable";
-    return Response.json(
-      { code: unavailable ? "limits_unavailable" : denied.kind === "rate" ? "rate_limited" : "daily_limit", cause: limitMessage(denied), error: limitMessage(denied), retryAfterSec: denied.retryAfterSec },
-      { status: unavailable ? 503 : 429, headers: { "Retry-After": String(denied.retryAfterSec) } },
-    );
   }
 
   let defaultTitle: boolean;
@@ -333,21 +412,61 @@ export async function runChatTurn(
   /** Set when a document tool's text was flagged: the stored reply becomes this refusal. */
   let blockedMessage: string | null = null;
   let setup;
+  let verdict: Screen;
+  let plan: TurnPlan;
+  let instructions: string;
   try {
     setup = await prepareTurn();
+    const { ctx, prevTask, controller, userText } = setup;
+    // The screening and the router run side by side. Text the server's own catalogue wrote skips the user rules (moderation
+    // still runs); the request's `optionPick`, `quickLinkKey` and `uiAction` fields only count when the text matches.
+    const serverWritten = isServerWrittenText({ text: userText, pickedAngle: ctx.pickedAngle ?? null, quickLinkKey: body.quickLinkKey ?? null });
+    const answersMessage = /^Here are my answers:/.test(userText.trim());
+    const hasPost = Boolean(ctx.documentRef.current);
+    // The stage is already fixed by a pick, an answer, a quick link or a UI action; and a message the rules will refuse needs no route.
+    const fixedByFacts = Boolean(ctx.pickedAngle) || answersMessage || Boolean(body.quickLinkKey) || Boolean(body.uiAction);
+    const ruleRefused = Boolean(deps.safety) && !serverWritten && !policyScreen(userText).ok;
+    const [screened, routed] = await Promise.all([
+      screenRequest(userText, serverWritten),
+      fixedByFacts || ruleRefused
+        ? null
+        : routeMessage(
+            metered.ai,
+            { userText, hasPost, pendingPicker: Boolean(prevTask?.pendingPicker), pendingQuestions: Boolean(prevTask && (prevTask.missingFacts.length > 0 || prevTask.handoffs.some((h) => h.hasMissingInput))), lastAssistantLine: lastLine(setup.window) },
+            controller.signal,
+          ),
+    ]);
+    verdict = screened;
+    const route: Route | null = verdict.ok ? (routed?.route ?? detectRoute({ userText, hasPost })) : null;
+    plan = resolveTurnPlan({
+      verdictOk: verdict.ok,
+      route,
+      pickedAngle: Boolean(ctx.pickedAngle),
+      answersMessage,
+      hasPost,
+      webSearchEnabled: body.webSearchEnabled,
+      hasResearchProvider: Boolean(deps.research),
+      uiAction: Boolean(body.uiAction || body.quickLinkKey),
+      allTools: Object.keys(setup.tools),
+      routeSource: routed?.source ?? "facts",
+      wantsSources: asksForSources(userText),
+    });
+    ctx.plan = plan;
+    ctx.route = route;
+    ctx.research.required = plan.researchRequired;
+    // A refused message is answered by a fixed reply, so the full prompt is never built for it.
+    instructions = verdict.ok ? buildSystemPrompt(await loadPromptInput(ctx, prevTask)) : "Reply with the fixed message only.";
   } catch (err) {
     deps.registry.finish(chatId, runId);
     await releaseRun(chatId, runId).catch((e) => log("release after failed setup", e));
     if (err instanceof ChatError) return chatErrorResponse(err);
     if (err instanceof TurnComplete) return chatError("chat_turn_complete", err.message, 409, { activeTurn: null });
+    if (err instanceof TurnDenied) return err.response;
     log("chat turn setup failed", err);
     return chatError("internal_error", STREAM_ERROR_TEXT, 500);
   }
-  const { ctx, instructions, window, modelMessages, prevTask, controller, userText } = setup;
+  const { ctx, window, modelMessages, prevTask, controller, userText, trimmed, replaced } = setup;
   // A refused message still gets a normal turn (stored, streamed, lock released), answered by a fixed reply and no tools.
-  // Picker labels, quick links and option picks are written by the server, so the user rules do not apply to them; moderation still does.
-  const serverWritten = Boolean(body.optionPick || body.uiAction || body.quickLinkKey);
-  const verdict = await screenRequest(userText, serverWritten);
   if (!verdict.ok) log(`input refused (${verdict.kind})`, new Error("policy"));
   const tools = verdict.ok ? setup.tools : ({} as typeof setup.tools);
   const turnModel = verdict.ok ? deps.model : scriptedModel([{ text: verdict.message }], { chunkDelayMs: 5 });
@@ -392,6 +511,17 @@ export async function runChatTurn(
     return text;
   };
 
+  // The turn deadline is one signal of its own, so a timeout can be told from a user's Stop.
+  const deadline = AbortSignal.timeout(deps.turnTimeoutMs ?? TURN_TIMEOUT_MS);
+  const timedOut = () => deadline.aborted && !controller.signal.aborted;
+  let stepsFinished = 0;
+  /** The outcome the stream ended with, when it ended through a `finish` or `abort` chunk. */
+  let liveOutcome: Outcome | null = null;
+
+  // A picker ends the turn only once its tool produced a valid output. A forced call that failed validation lets one more step run.
+  const pickerShown: StopCondition<typeof tools> = ({ steps }) =>
+    (steps.at(-1)?.toolResults ?? []).some((r) => r.toolName === "presentOptions" && validPickerOutput(r.output));
+
   // The ideas step ends the turn too, once it has put its picker on screen (a failed step lets the model explain).
   const ideasShown: StopCondition<typeof tools> = ({ steps }) =>
     (steps.at(-1)?.toolResults ?? []).some((r) => r.toolName === "generateIdeas" && typeof r.output === "object" && r.output !== null);
@@ -410,27 +540,25 @@ export async function runChatTurn(
       ctx.writer = writer as unknown as UIMessageStreamWriter;
       const result = streamText({
         model: turnModel,
-        instructions: verdict.ok ? instructions : "Reply with the fixed message only.",
+        instructions,
         // A refused message is answered by the fixed reply: its attachments are never fetched or sent.
         messages: verdict.ok ? modelMessages : [{ role: "user" as const, content: "(refused)" }],
         tools,
         // Fixed for the whole turn from server facts, so the tool list stays a stable cached prefix.
-        activeTools: gatedToolNames(ctx, Object.keys(tools)) as never,
+        activeTools: plan.activeTools as never,
         // A picker ends the turn: the user answers it, then the next turn writes.
-        stopWhen: [stepCountIs(LIMITS.steps), hasToolCall("presentOptions"), ideasShown, closeAfter],
+        stopWhen: [stepCountIs(LIMITS.steps), pickerShown, ideasShown, closeAfter],
         maxOutputTokens: LIMITS.maxOutputTokens,
         // One cache key per profile: its turns share the static prompt and tool list prefix.
         providerOptions: { openai: { promptCacheKey: `orbit-chat:${profileId}` } },
-        abortSignal: AbortSignal.any([controller.signal, AbortSignal.timeout(deps.turnTimeoutMs ?? TURN_TIMEOUT_MS)]),
+        abortSignal: AbortSignal.any([controller.signal, deadline]),
         // Another instance may have asked this run to stop (POST /api/chat/stop landed elsewhere).
         prepareStep: async ({ stepNumber }) => {
           if (await isStopRequested(chatId, runId).catch(() => false)) controller.abort();
           // Server-decided research: the first step is a researchTopic call, whatever the model would have chosen.
-          if (stepNumber === 0 && ctx.research.required && "researchTopic" in tools) return { toolChoice: { type: "tool" as const, toolName: "researchTopic" } } as never;
-          // Server-decided angles: a new post on a bare topic, or an explicit ask for angles/suggestions, opens the panel (after research when that ran first).
-          const wantsAngles = wantsAnglesPanel({ userText: ctx.userText, pickedAngle: Boolean(ctx.pickedAngle), hasPost: Boolean(ctx.documentRef.current) });
-          const anglesStep = ctx.research.required && "researchTopic" in tools ? 1 : 0;
-          if (stepNumber === anglesStep && wantsAngles && "presentOptions" in tools) return { toolChoice: { type: "tool" as const, toolName: "presentOptions" } } as never;
+          if (stepNumber === 0 && plan.firstTool === "researchTopic") return { toolChoice: { type: "tool" as const, toolName: "researchTopic" } } as never;
+          // Server-decided angles: a new post on a bare topic, or an explicit ask for angles, opens the panel (after research when that ran first).
+          if (plan.anglesStep !== null && stepNumber === plan.anglesStep) return { toolChoice: { type: "tool" as const, toolName: "presentOptions" } } as never;
           return {};
         },
         onError: ({ error }) => {
@@ -439,6 +567,7 @@ export async function runChatTurn(
           if (reportProviderError(error, "chat model failed") === "other") log("chat model error", error);
         },
         onStepFinish: (step) => {
+          stepsFinished++;
           usageSoFar += (step.usage?.inputTokens ?? 0) + (step.usage?.outputTokens ?? 0);
         },
         onFinish: ({ totalUsage }) => {
@@ -451,7 +580,7 @@ export async function runChatTurn(
       // Keep the model stream flowing to the end no matter who reads the UI stream.
       void Promise.resolve(result.consumeStream({ onError: () => {} })).catch(() => {});
       writer.merge(
-        withRetraction(appendClosing(toUIMessageStream<typeof tools, ChatUIMessage>({
+        withOutcome(withRetraction(appendClosing(toUIMessageStream<typeof tools, ChatUIMessage>({
           stream: result.stream,
           tools,
           originalMessages: window,
@@ -468,6 +597,14 @@ export async function runChatTurn(
           if (out.ok) return null;
           log("assistant reply withheld (output gate)", new Error("policy"));
           return (retractedMessage = out.message);
+        }), {
+          id: assistantId,
+          refusedInput: !verdict.ok,
+          trimmed,
+          failed: () => streamFailed,
+          timedOut,
+          stepLimitHit: () => stepsFinished >= LIMITS.steps,
+          onOutcome: (o) => (liveOutcome = o),
         }),
       );
     },
@@ -495,11 +632,19 @@ export async function runChatTurn(
           parts = [{ type: "text", text: retractedMessage }] as typeof parts;
         }
 
+        // One outcome per turn: what the live stream ended with, else worked out from what was stored.
+        const refusedFinal = !verdict.ok || outputRefused;
+        const turnOutcome: Outcome = refusedFinal
+          ? "refused"
+          : finish === "stop" && liveOutcome
+            ? liveOutcome
+            : classifyOutcome({ finish, timedOut: timedOut(), refused: false, parts, finishReason: finishReason ?? undefined, stepLimitHit: stepsFinished >= LIMITS.steps });
+
         const turn: TurnOutcome = {
           requestMessageId,
           requestText: userText,
           assistantText: textOf(parts),
-          status: finish === "stop" ? "finished" : finish === "aborted" ? "aborted" : "error",
+          outcome: turnOutcome,
           toolResults: toolResults(parts),
           handoffs: handoffSummaries(ctx.handoffs),
           artifact: ctx.documentRef.current
@@ -511,11 +656,13 @@ export async function runChatTurn(
         // A refused exchange leaves the task ledger alone, so its text never reaches a later prompt.
         const activeTask = !verdict.ok || outputRefused ? prevTask : nextActiveTask(prevTask, turn, () => ctx.taskId);
 
+        // A retry replaces the reply it answers: the old one stays in the database, marked, and drops out of every read.
+        for (const id of replaced) await supersedeReply(chatId, id);
         await saveAssistantMessage(chatId, {
           id: assistantId,
           runId,
           parts,
-          metadata: { ...(responseMessage.metadata ?? {}), ...metadata },
+          metadata: { ...(responseMessage.metadata ?? {}), ...metadata, outcome: turnOutcome },
           context: {
             requestMessageId,
             runId,
@@ -523,6 +670,8 @@ export async function runChatTurn(
             documentId: ctx.documentRef.current?.id ?? null,
             modelId,
             finish,
+            outcome: turnOutcome,
+            plan,
             ...(!verdict.ok || outputRefused ? { refused: true } : {}),
           },
         });
@@ -556,56 +705,76 @@ export async function runChatTurn(
 
   /** Everything between taking the lock and streaming. Any throw here releases the lock. */
   async function prepareTurn() {
-    await saveUserMessage(chatId, {
-      id: requestMessageId,
-      parts: body.message.parts,
-      metadata: body.message.metadata ?? { createdAt: now().toISOString() },
-      context: {
-        runId,
-        selectedKnowledgeBaseIds: body.selectedKnowledgeBaseIds,
-        selectedWritingStyleId: body.selectedWritingStyleId,
-        webSearchEnabled: body.webSearchEnabled,
-        documentContext: body.documentContext ?? null,
-        quickLinkKey: body.quickLinkKey ?? null,
-        uiAction: body.uiAction ?? null,
-        optionPick: body.optionPick ?? null,
-      },
-    });
+    // Classify the request before anything is stored or charged: a new message, a retry of one whose reply failed, a
+    // message that already has a good reply, or one that is no longer the newest.
+    const loaded = await listMessages(profileId, chatId);
+    const ownAt = loaded.findIndex((m) => m.id === requestMessageId && m.role === "user");
+    const own = ownAt >= 0 ? loaded[ownAt] : undefined;
+    let replaced: string[] = [];
+    if (own) {
+      const after = loaded.slice(ownAt + 1);
+      if (after.some((m) => m.role === "user")) throw new TurnComplete("This message isn't the newest in the chat. Reload the conversation.");
+      const replies = after.filter((m) => m.role === "assistant" && (m.context as { requestMessageId?: unknown } | null)?.requestMessageId === requestMessageId);
+      // A retried POST (same message id) after a good reply: never answer twice. The client adopts the stored reply
+      // through GET /api/chat/:id/messages. A failed, stopped, timed-out or incomplete reply is replaced.
+      if (replies.some((m) => !isRetryableReply(m.context))) throw new TurnComplete("This message already has a reply.");
+      replaced = replies.map((m) => m.id);
+    }
 
-    const stored = await listMessages(profileId, chatId);
-    const own = stored.find((m) => m.id === requestMessageId && m.role === "user");
-    const answered = stored.some(
-      (m) =>
-        m.role === "assistant" &&
-        (m.context as { requestMessageId?: unknown } | null)?.requestMessageId === requestMessageId,
-    );
-    // A retried POST (same message id) after the reply was saved: never answer twice. The client adopts
-    // the stored reply through GET /api/chat/:id/messages.
-    if (answered) throw new TurnComplete("This message already has a reply.");
+    // The rate and budget charge: an accepted turn (new or retry) counts once; a turned-away request costs nothing.
+    let denied: LimitResult | undefined;
+    try {
+      denied = await deps.safety?.check(profileId, userId);
+    } catch (err) {
+      log("usage check failed", err);
+      denied = { ok: false, kind: "unavailable", retryAfterSec: 60 };
+    }
+    if (denied && !denied.ok) throw new TurnDenied(limitResponse(denied));
+
+    if (!own) {
+      await saveUserMessage(chatId, {
+        id: requestMessageId,
+        parts: body.message.parts,
+        metadata: body.message.metadata ?? { createdAt: now().toISOString() },
+        context: {
+          runId,
+          selectedKnowledgeBaseIds: body.selectedKnowledgeBaseIds,
+          selectedWritingStyleId: body.selectedWritingStyleId,
+          webSearchEnabled: body.webSearchEnabled,
+          documentContext: body.documentContext ?? null,
+          quickLinkKey: body.quickLinkKey ?? null,
+          uiAction: body.uiAction ?? null,
+          optionPick: body.optionPick ?? null,
+        },
+      });
+    }
+    // The conversation as the model sees it: replies this run replaces are gone, and a new message is last.
+    const stored = [
+      ...loaded.filter((m) => !replaced.includes(m.id)),
+      ...(own ? [] : [{ id: requestMessageId, role: "user" as const, parts: body.message.parts as unknown[], metadata: body.message.metadata ?? null, context: null, createdAt: now() }]),
+    ];
     // The stored copy wins over a retry's body, so the model, the ledger and the title all see one text.
     const userText = textOf((own?.parts ?? body.message.parts) as Part[]);
-    const history = stored.map((m) => ({
+    const fullHistory = stored.map((m) => ({
       id: m.id,
       role: m.role,
       parts: m.parts,
       ...(m.metadata ? { metadata: m.metadata } : {}),
     })) as ChatUIMessage[];
+    // A message above the history budget is read cut to it, and the reply says so (spec A8).
+    const { messages: history, trimmed } = trimLongUserMessage(fullHistory, requestMessageId);
     const window = windowHistory(history);
     // Messages refused by safety (and the reply that refused them) never reach the model again.
-    const refusedIds = new Set(
-      stored
-        .filter((m) => m.role === "assistant" && (m.context as { refused?: unknown } | null)?.refused === true)
-        .map((m) => (m.context as { requestMessageId?: string }).requestMessageId),
-    );
-    const modelWindow = windowHistory(
-      history.filter((m) => !(m.role === "user" && refusedIds.has(m.id)) && !(m.role === "assistant" && stored.find((x) => x.id === m.id && (x.context as { refused?: unknown } | null)?.refused === true))),
-    );
+    const refusedReplies = stored.filter((m) => m.role === "assistant" && (m.context as { refused?: unknown } | null)?.refused === true);
+    const refusedIds = new Set(refusedReplies.map((m) => (m.context as { requestMessageId?: string }).requestMessageId));
+    const modelWindow = windowHistory(history.filter((m) => !(m.role === "user" && refusedIds.has(m.id)) && !(m.role === "assistant" && refusedReplies.some((x) => x.id === m.id))));
     const newest = window.at(-1);
     if (newest?.role !== "user" || newest.id !== requestMessageId) {
       throw new TurnComplete("This message isn't the newest in the chat. Reload the conversation.");
     }
 
-    const parsed = ActiveTaskSchema.safeParse((await lastAssistantContext(chatId))?.activeTask);
+    const lastTask = [...stored].reverse().find((m) => m.role === "assistant" && (m.context as { activeTask?: unknown } | null)?.activeTask !== undefined);
+    const parsed = ActiveTaskSchema.safeParse((lastTask?.context as { activeTask?: unknown } | null)?.activeTask);
     const prevTask: ActiveTask | null = parsed.success ? parsed.data : null;
 
     // A typed "2nd" or a clear label match to the picker this reply answers is a click on that option; any other text is the user's own answer.
@@ -656,16 +825,14 @@ export async function runChatTurn(
         provider: deps.research ?? null,
         brief: null,
         calls: 0,
-        // The first step must research when the web is on, a provider exists and the request is about current events. An
-        // angle pick is not: its label can say "this week" without the post needing news.
-        required: Boolean(deps.research) && body.webSearchEnabled && !pickedAngle && isTimely(userText).timely,
+        // Set from the turn plan once the message is screened and routed.
+        required: false,
       },
       deadline: new Date(Date.now() + (deps.turnTimeoutMs ?? TURN_TIMEOUT_MS)),
     };
     const tools = tagToolErrors(buildTools(ctx));
-    const instructions = buildSystemPrompt(await loadPromptInput(ctx, prevTask));
     const modelMessages = await convertToModelMessages(modelWindow, { tools, ignoreIncompleteToolCalls: true });
     const controller = deps.registry.start(chatId, runId);
-    return { ctx, tools, instructions, window, modelMessages, prevTask, controller, userText };
+    return { ctx, tools, window, modelMessages, prevTask, controller, userText, trimmed, replaced };
   }
 }

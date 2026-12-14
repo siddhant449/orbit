@@ -1,6 +1,7 @@
 import type { AiClient } from "@brandloop/ai";
 import type { ResearchProvider } from "./research/provider";
 import { isTimely } from "./research/timely";
+import { detectRoute, parseRouterPrompt } from "./router";
 import { wantsAnglesPanel } from "./writing/angles-intent";
 import { isIdeasRequest } from "./writing/ideas";
 import { renderBlocks, type WriterBlock } from "./writing/render";
@@ -192,6 +193,9 @@ function route(opts: CallOptions): ScriptStep {
   if (/\b(recipe|lasagna|football score|homework|tax return)\b/i.test(text)) {
     return { text: "I focus on your LinkedIn writing, so I can't help with that. Want to turn it into a post idea instead?" };
   }
+  // Offline stand-ins for a turn that ends with nothing, or that outlives its deadline (the web route sets a 4 s deadline for it).
+  if (/\bsimulate-empty-reply\b/i.test(text)) return {};
+  if (/\bsimulate-timeout\b/i.test(text)) return { text: "Still working on it.", chunkDelayMs: 8_000 };
   const last = results.at(-1);
   if (last) {
     if (last.toolName === "researchTopic" && isIdeasRequest(text)) return call("generateIdeas", { count: 5 });
@@ -739,6 +743,9 @@ export function scriptedAi(): AiClient {
       return "Mock chat";
     },
     async json({ schema, prompt }) {
+      // The turn router (router.ts): answers with the keyword detectors' route, so offline runs behave as before.
+      const routed = parseRouterPrompt(prompt);
+      if (routed) return schema.parse(detectRoute({ userText: routed.message, hasPost: routed.postOpen }));
       // The claims reviewer (specialists/claims.ts): a quote attributed to Dana Reyes is never supported; everything else is.
       if (/^<material>\n/.test(prompt) && /\n<post>\n/.test(prompt)) {
         const quoted = /said Dana Reyes/.test(prompt.slice(prompt.indexOf("<post>")));
