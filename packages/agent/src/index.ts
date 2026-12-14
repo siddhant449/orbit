@@ -22,6 +22,7 @@ export {
 export { knowledgeTools, listKBText, readKBText, searchKBText } from "./tools/knowledge";
 export { strategyMarkdown, strategyTools } from "./tools/strategy";
 export { capOutput } from "./tools/cap";
+export { screenPdfAttachments, type ExtractAttachmentText } from "./attachments";
 export { defuseTags, frameData, oneLine, type DataSource } from "./data";
 export { MEMORY_CONFLICT, runTool } from "./tools/run";
 export { createRunRegistry, getRunRegistry, type RunRegistry } from "./registry";

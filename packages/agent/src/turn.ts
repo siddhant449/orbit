@@ -29,6 +29,7 @@ import {
 import type { ResearchProvider } from "./research/provider";
 import { randomUUID } from "node:crypto";
 import type { TurnContext, VisualsToolDeps } from "./context";
+import { screenPdfAttachments } from "./attachments";
 import { closingLine } from "./closing";
 import { trimLongUserMessage, windowHistory } from "./history";
 import { nextActiveTask, type TurnOutcome } from "./ledger";
@@ -61,6 +62,8 @@ export type ChatDeps = {
   visuals?: VisualsToolDeps | null;
   /** Stores the ideas the chat picker showed, as origin "chat" ideas of the current week. */
   saveIdeas?: TurnContext["saveIdeas"];
+  /** Reads the text of a PDF attachment (by its URL) so it can be screened for injected instructions. Absent: PDFs go through as files. */
+  attachmentText?: (url: string, profileId: string) => Promise<string | null>;
   /** Moderation, per-profile rate limit and daily cost cap. Absent: no checks. */
   safety?: ChatSafety | null;
   now?: () => Date;
@@ -857,7 +860,9 @@ export async function runChatTurn(
       deadline: new Date(Date.now() + (deps.turnTimeoutMs ?? TURN_TIMEOUT_MS)),
     };
     const tools = tagToolErrors(buildTools(ctx));
-    const modelMessages = await convertToModelMessages(modelWindow, { tools, ignoreIncompleteToolCalls: true });
+    // A PDF with an injected passage reaches the model as cleaned, framed text instead of the file.
+    const screenedWindow = deps.attachmentText ? await screenPdfAttachments(modelWindow, (url) => deps.attachmentText!(url, profileId)) : modelWindow;
+    const modelMessages = await convertToModelMessages(screenedWindow, { tools, ignoreIncompleteToolCalls: true });
     const controller = deps.registry.start(chatId, runId);
     return { ctx, tools, window, modelMessages, prevTask, controller, userText, trimmed, replaced };
   }

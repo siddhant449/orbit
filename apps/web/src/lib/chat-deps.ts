@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { createAiClient, createEmbedder, getModel, getModelById, webSearchTool } from "@brandloop/ai";
 import { createChatSafety } from "@/lib/chat-safety";
 import { fakeEmbedder } from "@brandloop/ai/testing";
+import { attachmentText } from "@/lib/chat-attachments";
 import { saveChatIdeas } from "@/lib/ideas/chat-save";
 import { visualsEnabled } from "@/lib/visuals/deps";
 import { visualsToolDeps } from "@/lib/visuals/chat-tools";
@@ -34,6 +35,7 @@ export function getChatDeps(modelId?: string | null): ChatDeps {
     after: afterResponse,
     visuals: visualsEnabled() ? visualsToolDeps : null,
     safety: createChatSafety({ mock: isMockMode() }),
+    attachmentText,
     saveIdeas: (profileId: string, cards: SavedIdeaCard[]) => saveChatIdeas(profileId, cards),
   };
   if (isMockMode()) {
