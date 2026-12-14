@@ -122,3 +122,27 @@ test("adds a visual to a post from the editor and lists it in the image library"
   await expect(page.locator("[data-library-item]").first()).toBeVisible();
   await expect(page.locator("[data-credits]")).toContainText("image credits left");
 });
+
+test("a flagged reply is retracted without reload", async ({ page }) => {
+  await signIn(page);
+  await startChat(page, "flagged reply test");
+  // The mock's reply carries the moderation marker: the gate takes it back in the same page session.
+  await expect(reply(page)).toContainText("taken it back", { timeout: 30_000 });
+  await expect(page.getByText("moderation-test-flag")).toHaveCount(0);
+});
+
+test("a flagged draft is not saved", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/posts");
+  await page.waitForLoadState("networkidle");
+  const postLinks = page.locator('a[href^="/posts/"]');
+  const before = await postLinks.count();
+
+  await startChat(page, "flagged draft test: write a post about our launch");
+  await expect(reply(page)).toContainText("taken it back", { timeout: 60_000 });
+  await expect(page.locator("[data-draft-card]")).toHaveCount(0);
+
+  await page.goto("/posts");
+  await page.waitForLoadState("networkidle");
+  expect(await postLinks.count()).toBe(before);
+});

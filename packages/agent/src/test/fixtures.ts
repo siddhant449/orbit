@@ -1,5 +1,5 @@
 import { assertTestDatabase } from "@brandloop/db/test-db";
-import type { AiClient } from "@brandloop/ai";
+import { screenSourceText, type AiClient } from "@brandloop/ai";
 import { fakeEmbedder } from "@brandloop/ai/testing";
 import { ensureAccount, prisma } from "@brandloop/db";
 import type { TurnContext } from "../context";
@@ -63,6 +63,7 @@ export async function testContext(over: Partial<TurnContext> = {}): Promise<Turn
     userText: "",
     userTexts: [],
     taskId: "task_test",
+    cleanSource: (text) => screenSourceText(text).text,
     ai: fakeAi(),
     embedder: fakeEmbedder(),
     selections: { knowledgeIds: [], writingStyleId: null, webSearchEnabled: true, quickLinkKey: null, formatId: null },

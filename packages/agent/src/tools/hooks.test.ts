@@ -113,3 +113,11 @@ describe("generateHooks grounding", () => {
     expect(asks.calls[0]!.prompt).toContain("ZEBRAFACT");
   });
 });
+
+describe("hooks output gate (spec B4)", () => {
+  it("flagged hooks return Refused and show no cards", async () => {
+    ctx.ai = scriptedAi();
+    ctx.screenText = async () => "I wrote a reply I'm not comfortable sharing, so I've taken it back.";
+    expect(await generateHooksRun(ctx, input)).toMatch(/^Refused: I wrote a reply/);
+  });
+});

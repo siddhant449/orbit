@@ -4,6 +4,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import type { SavedIdeaCard, TurnContext } from "../context";
 import { defuseTags, oneLine } from "../data";
+import { cleanSource, cleanSourceLines } from "../safety";
 import { gatePurposes, HOOK_PURPOSES, HOOK_PURPOSE_IDS, pickPurposes, type HookPurpose } from "../library";
 import { assignSources, sourceBadge, type AssignInput, type IdeaSource } from "../writing/ideas";
 import { pickerModelText, presentOptionsOutput, type PresentOptionsInput, type PresentOptionsOutput } from "./options";
@@ -36,12 +37,12 @@ export async function loadIdeaMaterial(
   ]);
   const text = new Map<string, string>();
   const knowledge = items.filter((i) => i.title.trim()).map((i) => ({ id: i.id, title: oneLine(i.title) }));
-  for (const i of items) text.set(`knowledge:${i.id}`, `${oneLine(i.title)}: ${(i.content ?? "").replace(/\s+/g, " ").trim().slice(0, CAPS.knowledgeText)}`);
+  for (const i of items) text.set(`knowledge:${i.id}`, `${oneLine(i.title)}: ${cleanSource(i.content ?? "").replace(/\s+/g, " ").trim().slice(0, CAPS.knowledgeText)}`);
 
   const stories: string[] = [];
   for (const key of ["identity/story", "identity/personal"]) {
     const doc = memory.find((d) => d.key === key);
-    for (const l of doc ? memoryLines(doc.content) : []) {
+    for (const l of doc ? memoryLines(cleanSourceLines(doc.content)) : []) {
       const t = l.text.trim().slice(0, CAPS.storyText);
       if (t.length >= 20 && !stories.includes(t)) stories.push(t);
     }
@@ -195,6 +196,9 @@ export async function generateIdeasRun(ctx: TurnContext, input: { count: number 
     }
     const cards = await writeIdeas(ctx.ai, material, count, `${ctx.chatId}:${ctx.requestMessageId}`, abortSignal);
     if (cards.length < 2) return "Failed: no usable ideas came back. Ask the user to try again.";
+    // The ideas are about to be shown and kept: they pass the output gate first.
+    const blocked = await ctx.screenText?.(cards.map((c) => `${c.hook}\n${c.angle}\n${c.why}`).join("\n\n"));
+    if (blocked) return `Refused: ${blocked}`;
     // Kept for the For you page so the ideas stop vanishing with the tab; never blocks or fails the reply.
     if (ctx.saveIdeas) void ctx.saveIdeas(ctx.profileId, cards.map(savedCard)).catch((err) => console.error(`[agent] keeping ideas failed: ${err instanceof Error ? err.message : String(err)}`));
     return ideasPicker(cards, material);

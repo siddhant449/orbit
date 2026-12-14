@@ -57,8 +57,10 @@ export type TurnContext = {
   visuals?: VisualsToolDeps | null;
   /** Keeps the ideas the picker showed (fire and forget; a failure never reaches the chat). Absent: not kept. */
   saveIdeas?: ((profileId: string, cards: SavedIdeaCard[]) => Promise<void>) | null;
-  /** Moderation for text a tool is about to save as the post. Returns the refusal message when it is flagged, else null. */
+  /** The output gate (`screenGenerated`) for text a tool is about to save or show. Returns the refusal message when it is refused, else null. */
   screenText?: ((text: string) => Promise<string | null>) | undefined;
+  /** Source text (knowledge, memory, research) with any instruction-like passage replaced by a marker; logs how many were dropped. */
+  cleanSource: (text: string) => string;
   now: () => Date;
   /** Dated research (Task W9): the provider, the newest brief of this turn, how many calls were made, and whether the first step must research. */
   research: { provider: ResearchProvider | null; brief: ResearchBrief | null; calls: number; required: boolean };

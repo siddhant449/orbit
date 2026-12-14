@@ -311,6 +311,8 @@ function route(opts: CallOptions): ScriptStep {
   if (/\bhook (variations?|options?)\b|\bopening lines\b/i.test(text)) {
     return call("generateHooks", { topic: "Hiring your first engineer as a founder", draftBody: firstLine ? openDocumentText(opts.prompt) : null, count: 5, excludeHooks: [] });
   }
+  // Output-gate e2e: a reply that carries the moderation test marker, though the user's message does not.
+  if (/\bflagged reply test\b/i.test(text)) return { text: "Sure. moderation-test-flag" };
   if (/\bdraft\b/i.test(text)) {
     return call("delegateWriting", {
       request: `Write a short LinkedIn post for the user. Their request: ${text.slice(0, 2_000)}`,
@@ -577,7 +579,25 @@ const QUOTE_BLOCKS: WriterBlock[] = [
   { kind: "prose", lines: [INVENTED_QUOTE] },
   { kind: "close", lines: ["More soon."] },
 ];
+const FLAGGED_BLOCKS: WriterBlock[] = [
+  { kind: "hook", lines: ["We launched something we are proud of."] },
+  { kind: "prose", lines: ["moderation-test-flag"] },
+  { kind: "close", lines: ["More soon."] },
+];
 const ROUTES: { match: RegExp; output: unknown }[] = [
+  // Output-gate e2e: the draft carries the moderation test marker though the request does not, so the gate must refuse the save.
+  {
+    match: /flagged draft test/,
+    output: {
+      summary: "A short launch post.",
+      findings: [],
+      recommendation: "Create the post.",
+      missingInput: [],
+      confidence: "medium",
+      parentAction: "create-document",
+      payload: { readiness: "ready", title: "Our launch", postType: "story", blocks: FLAGGED_BLOCKS, facts: [], missingFacts: [], suggestions: [], clarifyingQuestion: null },
+    },
+  },
   // The claims reviewer's repair call carries the same request; the scripted repair keeps the invented quote, so the draft is never saved.
   { match: /invented quote test[\s\S]*<problems>/, output: { blocks: QUOTE_BLOCKS } },
   {

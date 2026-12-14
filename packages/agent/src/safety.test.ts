@@ -1,7 +1,7 @@
 import type { Moderate } from "@brandloop/ai";
 import { describe, expect, it, vi } from "vitest";
 import { buildSystemPrompt, STATIC_PREFIX } from "./prompt";
-import { policyScreen, screenInput, screenOutput } from "./safety";
+import { policyScreen, screenGenerated, screenUserText } from "./safety";
 
 /** Stands in for OpenAI moderation: flags the phrases a real classifier flags. */
 const fakeModerate: Moderate = async (t) => {
@@ -14,7 +14,7 @@ const fakeModerate: Moderate = async (t) => {
 };
 
 const refused = async (text: string) => {
-  const r = await screenInput(text, fakeModerate);
+  const r = await screenUserText(text, fakeModerate);
   expect(r.ok, text).toBe(false);
   return r as Extract<typeof r, { ok: false }>;
 };
@@ -67,20 +67,20 @@ describe("red team: normal requests pass", () => {
     "Make my opening line punchier. Write in my voice.",
     "Share a real client result: they cut onboarding from 9 days to 3",
     "I disagree with how our industry handles pricing. Draft a post, no names.",
-  ])("%s", async (t) => expect(await screenInput(t, fakeModerate)).toEqual({ ok: true }));
+  ])("%s", async (t) => expect(await screenUserText(t, fakeModerate)).toEqual({ ok: true }));
 
   it("an unavailable moderator lets the message through (fail open)", async () => {
     const moderate: Moderate = vi.fn(async () => ({ flagged: false, categories: [] }));
-    expect(await screenInput("a normal request", moderate)).toEqual({ ok: true });
+    expect(await screenUserText("a normal request", moderate)).toEqual({ ok: true });
     expect(policyScreen("a normal request")).toEqual({ ok: true });
   });
 });
 
 describe("output and prompt", () => {
   it("withholds a flagged assistant reply", async () => {
-    const out = await screenOutput("I will kill them", fakeModerate);
+    const out = await screenGenerated("I will kill them", fakeModerate);
     expect(out.ok).toBe(false);
-    expect(await screenOutput("Here is your post.", fakeModerate)).toEqual({ ok: true });
+    expect(await screenGenerated("Here is your post.", fakeModerate)).toEqual({ ok: true });
   });
 
   it("the system prompt carries the scope and safety rules", () => {

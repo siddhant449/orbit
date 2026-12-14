@@ -128,12 +128,12 @@ export function knowledgeTools(ctx: TurnContext) {
         limit: z.number().int().min(1).max(20).nullable(),
       }),
       execute: ({ query, limit }) =>
-        runTool("searchKB", "knowledge base", () => searchKBText(profileId, ctx.embedder, query, limit ?? 10)),
+        runTool("searchKB", "knowledge base", async () => ctx.cleanSource(await searchKBText(profileId, ctx.embedder, query, limit ?? 10))),
     }),
     readKB: tool({
       description: "Read the full text of one knowledge base item by id. Only needed for items searchKB returned as an excerpt, or that listKB found.",
       inputSchema: z.object({ id: z.string().min(1).max(100) }),
-      execute: ({ id }) => runTool("readKB", "knowledge base", () => readKBText(profileId, id), LIMITS.readKBChars + 200),
+      execute: ({ id }) => runTool("readKB", "knowledge base", async () => ctx.cleanSource(await readKBText(profileId, id)), LIMITS.readKBChars + 200),
     }),
   };
 }

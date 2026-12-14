@@ -100,6 +100,7 @@ export function useChatSession({
     docContext.current = documentContext ?? null;
   });
 
+  const retracted = useRef<string | null>(null);
   const dangling = initialMessages.at(-1)?.role === "user";
   const chat = useChat<ChatUIMessage>({
     id: chatId,
@@ -107,8 +108,17 @@ export function useChatSession({
     transport,
     generateId: () => crypto.randomUUID(),
     throttle: 50,
-    onData: (part) => callbacks.current.onData?.(part as StreamDataPart),
-    onFinish: () => {
+    onData: (part) => {
+      // The output gate refused the reply that just streamed: remember the replacement and apply it when the stream ends.
+      if (part.type === "data-retract") retracted.current = (part.data as { message?: string } | undefined)?.message ?? null;
+      callbacks.current.onData?.(part as StreamDataPart);
+    },
+    onFinish: ({ message }) => {
+      const replacement = retracted.current;
+      retracted.current = null;
+      if (replacement !== null) {
+        chatRef.current.setMessages((ms) => ms.map((m) => (m.id === message.id ? { ...m, parts: [{ type: "text", text: replacement }] } : m)));
+      }
       turn.finished();
       void mutate(HISTORY_KEY);
       // The title is written just after the reply; pick it up a moment later.
@@ -281,6 +291,12 @@ export function useChatSession({
    * rides in the body and the message metadata, and the server reads the option's brief from its stored copy.
    */
   const sendOptionPick = useCallback(async (label: string, pick: { pickerToolCallId: string; optionId: string }, opts: { formatId?: string | null } = {}) => {
+    // An option of a reply that was retracted (its picker is gone from the conversation) can't be answered.
+    const stillThere = chatRef.current.messages.some((m) => (m.parts as { toolCallId?: string }[]).some((x) => x.toolCallId === pick.pickerToolCallId));
+    if (!stillThere) {
+      toast("That option is no longer available.");
+      return;
+    }
     lastErrorRef.current = null;
     setNotice(null);
     const ctx = docContext.current;

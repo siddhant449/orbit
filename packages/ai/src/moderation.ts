@@ -34,3 +34,28 @@ export function createModerator({ apiKey = process.env.OPENAI_API_KEY, fetchImpl
     }
   };
 }
+
+/** Moderation for images (data URLs or public URLs), same failure behaviour as `createModerator`. */
+export function createImageModerator({ apiKey = process.env.OPENAI_API_KEY, fetchImpl, model = "omni-moderation-latest", timeoutMs = 8000 }: { apiKey?: string | undefined; fetchImpl?: typeof fetch; model?: string; timeoutMs?: number } = {}): (imageUrls: string[]) => Promise<ModerationResult> {
+  return async (imageUrls) => {
+    if (imageUrls.length === 0) return CLEAR;
+    if (!apiKey) return UNAVAILABLE;
+    try {
+      const res = await (fetchImpl ?? fetch)("https://api.openai.com/v1/moderations", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiKey}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model, input: imageUrls.map((url) => ({ type: "image_url", image_url: { url } })) }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (!res.ok) throw new Error(`moderation answered ${res.status}`);
+      const body = (await res.json()) as { results?: { flagged?: boolean; categories?: Record<string, boolean> }[] };
+      const results = body.results ?? [];
+      if (results.length === 0) throw new Error("moderation returned no result");
+      const categories = [...new Set(results.flatMap((r) => Object.entries(r.categories ?? {}).filter(([, v]) => v).map(([k]) => k)))];
+      return { flagged: results.some((r) => r.flagged === true), categories };
+    } catch (err) {
+      console.error(`[moderation] image check unavailable: ${err instanceof Error ? err.message : String(err)}`);
+      return UNAVAILABLE;
+    }
+  };
+}

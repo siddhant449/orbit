@@ -2,6 +2,7 @@ import { StyleProfileSchema, type Embedder, type StyleProfile } from "@brandloop
 import { getSelectedVoice, hybridSearch, listCorpusPosts, listMemory, prisma } from "@brandloop/db";
 import { claimsMaterial } from "./claims";
 import { defuseTags, oneLine } from "../data";
+import { cleanSource, cleanSourceLines } from "../safety";
 import { pickExamplePosts } from "../writing/examples";
 import { renderExamplesBlock, renderStyleBlock, STYLE_BUDGET } from "../writing/inject";
 import { resolveRules, type EffectiveRules, type TurnOverrides } from "../writing/rules";
@@ -58,7 +59,7 @@ async function selectedKnowledge(profileId: string, ids: string[]): Promise<Grou
   return rows
     .filter((r) => r.content?.trim())
     .sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0))
-    .map((r) => ({ id: r.id, title: r.title, text: r.content!.slice(0, GROUNDING_CAPS.knowledgeItem) }));
+    .map((r) => ({ id: r.id, title: r.title, text: cleanSource(r.content!).slice(0, GROUNDING_CAPS.knowledgeItem) }));
 }
 
 async function searchedKnowledge(profileId: string, request: string, embedder: Embedder | null): Promise<Grounding["knowledge"]> {
@@ -82,7 +83,7 @@ async function searchedKnowledge(profileId: string, request: string, embedder: E
   const titles = new Map(items.map((i) => [i.id, i.title]));
   return chunks
     .filter((c) => titles.has(c.sourceId))
-    .map((c) => ({ id: c.sourceId, title: titles.get(c.sourceId)!, text: c.text.slice(0, GROUNDING_CAPS.knowledgeItem) }));
+    .map((c) => ({ id: c.sourceId, title: titles.get(c.sourceId)!, text: cleanSource(c.text).slice(0, GROUNDING_CAPS.knowledgeItem) }));
 }
 
 type StyleRow = { id: string; guide: string; styleProfile: unknown; profileVersion: number; kind?: string };
@@ -138,7 +139,8 @@ export async function buildGrounding(input: {
   const { profileId } = input;
   const light = input.scope === "light";
   const docs = await listMemory(profileId);
-  const memory = (key: string) => docs.find((d) => d.key === key)?.content.trim() ?? "";
+  // Everything read from the user's stored material is cleaned of instruction-like passages before it reaches a prompt.
+  const memory = (key: string) => cleanSourceLines(docs.find((d) => d.key === key)?.content.trim() ?? "");
   const [row, knowledge] = await Promise.all([
     styleRow(profileId, input.writingStyleId),
     light

@@ -167,23 +167,25 @@ export async function editMemoryText(
 
 export function memoryTools(ctx: TurnContext) {
   const { profileId } = ctx;
+  /** Memory is a list of lines, so an instruction-like line is dropped on its own, not with its neighbours. */
+  const cleanLines = (text: string) => text.split("\n").map((l) => ctx.cleanSource(l)).join("\n");
   return {
     viewMemory: tool({
       description:
         "List the user's memory files (path, description, last update). With includeContents, also return the identity and writing-rules files in full.",
       inputSchema: z.object({ includeContents: z.boolean().nullable() }),
       execute: ({ includeContents }) =>
-        runTool("viewMemory", "memory", () => viewMemoryText(profileId, includeContents ?? false)),
+        runTool("viewMemory", "memory", async () => cleanLines(await viewMemoryText(profileId, includeContents ?? false))),
     }),
     readMemory: tool({
       description: "Read one memory file verbatim, for example identity/about.md or voice/style.md.",
       inputSchema: z.object({ path: z.string().min(1).max(200) }),
-      execute: ({ path }) => runTool("readMemory", "memory", () => readMemoryText(profileId, path)),
+      execute: ({ path }) => runTool("readMemory", "memory", async () => cleanLines(await readMemoryText(profileId, path))),
     }),
     searchMemory: tool({
       description: "Find saved memory lines that contain any of the query words.",
       inputSchema: z.object({ query: z.string().min(1).max(500) }),
-      execute: ({ query }) => runTool("searchMemory", "memory", () => searchMemoryText(profileId, query)),
+      execute: ({ query }) => runTool("searchMemory", "memory", async () => cleanLines(await searchMemoryText(profileId, query))),
     }),
     saveMemory: tool({
       description:

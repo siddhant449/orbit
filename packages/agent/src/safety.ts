@@ -1,6 +1,6 @@
-import type { LimitResult, Moderate } from "@brandloop/ai";
+import type { LimitResult, Moderate, ModerationResult } from "@brandloop/ai";
 
-import { moderateAll, screenUserText, type Screen } from "@brandloop/ai";
+import { screenSourceText } from "@brandloop/ai";
 
 export { policyScreen, outputPolicyScreen, screenGenerated, screenSourceText, screenUserText } from "@brandloop/ai";
 export type { Screen, ScreenKind } from "@brandloop/ai";
@@ -10,16 +10,16 @@ export type { Screen, ScreenKind } from "@brandloop/ai";
  * pieces: the prompt rules and the `ChatSafety` shape. The system prompt carries the same rules for what the checks miss.
  */
 
-/** Rules first (free), then moderation. Moderation never throws; when it is down this lets the text through. */
-export function screenInput(text: string, moderate: Moderate): Promise<Screen> {
-  return screenUserText(text, moderate);
+/** Source text (knowledge, memory, research, uploads) with any instruction-like passage replaced by the marker; the count is logged. */
+export function cleanSource(text: string): string {
+  const { text: out, dropped } = screenSourceText(text);
+  if (dropped > 0) console.info(`[agent] source text: replaced ${dropped} passage(s) that tried to give instructions`);
+  return out;
 }
 
-/** The assistant's finished text, checked by moderation only (the full output gate is wired in a later task). */
-export async function screenOutput(text: string, moderate: Moderate): Promise<Screen> {
-  if (!text.trim()) return { ok: true };
-  const m = await moderateAll(text, moderate);
-  return m.flagged ? { ok: false, kind: "moderation", message: "I wrote a reply I'm not comfortable sharing, so I've taken it back. Want to try a different angle on your post?" } : { ok: true };
+/** The same for a list of lines (memory), so an instruction-like line is dropped on its own, not with its neighbours. */
+export function cleanSourceLines(text: string): string {
+  return text.split("\n").map(cleanSource).join("\n");
 }
 
 /** The part of the system prompt that states the rules the model itself must follow. */
@@ -41,4 +41,6 @@ export type ChatSafety = {
   check(profileId: string, userId?: string): Promise<LimitResult>;
   /** True when an admin paused AI for this user; the turn is refused with the paused message before anything runs. */
   isBlocked?(userId: string): Promise<boolean>;
+  /** Moderation for images attached to the message (by URL). Absent: attachments are not checked here. */
+  moderateImages?(urls: string[], profileId: string): Promise<ModerationResult>;
 };

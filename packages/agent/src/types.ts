@@ -70,6 +70,8 @@ export type ChatDataParts = {
   creating: boolean;
   updating: boolean;
   document: { id: string; title: string; version: number; text: string };
+  /** The reply that just streamed was refused by the output gate: the client replaces the message with `message` at once. */
+  retract: { message: string };
 };
 
 const HandoffSummarySchema = z.object({

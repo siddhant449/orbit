@@ -143,6 +143,8 @@ export async function generateHooksRun(
       if (refill.length) await ask(refill).catch((err) => { if (isAbort(err)) throw err; });
     }
     if (kept.length === 0) return "Failed: no usable hooks came back. Ask the user to rephrase the topic.";
+    const blocked = await ctx.screenText?.(kept.map((h) => h.text).join("\n\n"));
+    if (blocked) return `Refused: ${blocked}`;
     return { success: true, hooks: kept.map((h, i) => ({ index: i + 1, ...h })), skipped };
   } catch (err) {
     if (isAbort(err)) throw err;

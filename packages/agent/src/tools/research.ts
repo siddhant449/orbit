@@ -44,6 +44,12 @@ export async function researchTopicRun(
       window,
     );
     if (typeof brief === "string") return brief;
+    // A result that tries to give instructions is not material: drop it before it reaches the model, the ideas or the writer.
+    const items = brief.items.filter((i) => [i.claim, i.publisher].every((t) => ctx.cleanSource(t) === t));
+    if (items.length < brief.items.length) {
+      console.info(`[agent] research: dropped ${brief.items.length - items.length} item(s) that tried to give instructions`);
+      brief.items = items;
+    }
     ctx.research.brief = brief;
     return { success: true, window: brief.window, items: brief.items, exclusions: brief.exclusions, provider: brief.provider, searchCount: brief.searchCount, reused: brief.reused };
   } catch (err) {

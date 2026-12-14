@@ -1,4 +1,4 @@
-import { AI_PAUSED_MESSAGE, LIMITS_UNAVAILABLE_MESSAGE, aiErrorUserMessage, isAiLimitError, reportProviderError, bindEmbedder, bindModerate, bindUsage, limitMessage, reportUsage, type AiClient, type Embedder, type LimitResult } from "@brandloop/ai";
+import { AI_PAUSED_MESSAGE, LIMITS_UNAVAILABLE_MESSAGE, aiErrorUserMessage, isAiLimitError, reportProviderError, bindEmbedder, bindModerate, bindUsage, limitMessage, refusal, reportUsage, type AiClient, type Embedder, type LimitResult } from "@brandloop/ai";
 import {
   ChatError,
   claimRun,
@@ -36,7 +36,7 @@ import { closingLine } from "./closing";
 import { windowHistory } from "./history";
 import { nextActiveTask, type TurnOutcome } from "./ledger";
 import { LIMITS } from "./limits";
-import { screenInput, screenOutput, type ChatSafety } from "./safety";
+import { cleanSource, screenGenerated, screenUserText, type ChatSafety, type Screen } from "./safety";
 import { scriptedModel } from "./mock";
 import { finalizeAbortedParts, toStoredParts } from "./persist";
 import { buildSystemPrompt, loadPromptInput } from "./prompt";
@@ -171,6 +171,24 @@ function appendClosing<T extends { type: string }>(source: ReadableStream<T>, li
         if (text) {
           const textId = `${id}-closing`;
           for (const c of [{ type: "text-start", id: textId }, { type: "text-delta", id: textId, delta: text }, { type: "text-end", id: textId }]) controller.enqueue(c as unknown as T);
+        }
+        controller.enqueue(chunk);
+      },
+    }),
+  );
+}
+
+/** Screens the finished reply: when the gate refuses it, a `data-retract` part goes out just before `finish` so the client replaces the message at once. */
+function withRetraction<T extends { type: string }>(source: ReadableStream<T>, decide: (text: string) => Promise<string | null>): ReadableStream<T> {
+  let text = "";
+  return source.pipeThrough(
+    new TransformStream<T, T>({
+      async transform(chunk, controller) {
+        const c = chunk as { type: string; delta?: unknown };
+        if (c.type === "text-delta" && typeof c.delta === "string") text += c.delta;
+        if (c.type === "finish") {
+          const message = await decide(text);
+          if (message) controller.enqueue({ type: "data-retract", data: { message } } as unknown as T);
         }
         controller.enqueue(chunk);
       },
@@ -329,7 +347,9 @@ export async function runChatTurn(
   }
   const { ctx, instructions, window, modelMessages, prevTask, controller, userText } = setup;
   // A refused message still gets a normal turn (stored, streamed, lock released), answered by a fixed reply and no tools.
-  const verdict = deps.safety ? await screenInput(userText, metered.moderate!) : ({ ok: true } as const);
+  // Picker labels, quick links and option picks are written by the server, so the user rules do not apply to them; moderation still does.
+  const serverWritten = Boolean(body.optionPick || body.uiAction || body.quickLinkKey);
+  const verdict = await screenRequest(userText, serverWritten);
   if (!verdict.ok) log(`input refused (${verdict.kind})`, new Error("policy"));
   const tools = verdict.ok ? setup.tools : ({} as typeof setup.tools);
   const turnModel = verdict.ok ? deps.model : scriptedModel([{ text: verdict.message }], { chunkDelayMs: 5 });
@@ -342,6 +362,8 @@ export async function runChatTurn(
   let charged = false;
   let usageSoFar = 0;
   let outputRefused = false;
+  /** Set when the finished reply was refused by the output gate (or a tool's text was): the client was told to replace it. */
+  let retractedMessage: string | null = null;
 
   /** Top-level failures (model, network, processing) fail the turn; tool step errors are recoverable. */
   const streamErrorText = (err: unknown) => {
@@ -391,7 +413,8 @@ export async function runChatTurn(
       const result = streamText({
         model: turnModel,
         instructions: verdict.ok ? instructions : "Reply with the fixed message only.",
-        messages: modelMessages,
+        // A refused message is answered by the fixed reply: its attachments are never fetched or sent.
+        messages: verdict.ok ? modelMessages : [{ role: "user" as const, content: "(refused)" }],
         tools,
         // Fixed for the whole turn from server facts, so the tool list stays a stable cached prefix.
         activeTools: gatedToolNames(ctx, Object.keys(tools)) as never,
@@ -430,7 +453,7 @@ export async function runChatTurn(
       // Keep the model stream flowing to the end no matter who reads the UI stream.
       void Promise.resolve(result.consumeStream({ onError: () => {} })).catch(() => {});
       writer.merge(
-        appendClosing(toUIMessageStream<typeof tools, ChatUIMessage>({
+        withRetraction(appendClosing(toUIMessageStream<typeof tools, ChatUIMessage>({
           stream: result.stream,
           tools,
           originalMessages: window,
@@ -439,7 +462,15 @@ export async function runChatTurn(
           sendSources: true,
           messageMetadata: ({ part }) => (part.type === "start" || part.type === "finish" ? metadata : undefined),
           onError: uiErrorText,
-        }), () => closing, assistantId),
+        }), () => closing, assistantId), async (text) => {
+          // The finished reply passes the output gate before the stream closes; a refusal is sent as a retract event.
+          if (!verdict.ok || !deps.safety || streamFailed) return null;
+          if (blockedMessage) return (retractedMessage = blockedMessage);
+          const out = await screenGenerated(text, metered.moderate!);
+          if (out.ok) return null;
+          log("assistant reply withheld (output gate)", new Error("policy"));
+          return (retractedMessage = out.message);
+        }),
       );
     },
     onError: streamErrorText,
@@ -460,14 +491,10 @@ export async function runChatTurn(
         if (blockedMessage) {
           outputRefused = true;
           parts = [{ type: "text", text: blockedMessage }] as typeof parts;
-        } else if (finish === "stop" && verdict.ok && deps.safety) {
-          // The reply was already streamed; what is stored (and shown on reload) is the refusal instead.
-          const out = await screenOutput(textOf(parts), metered.moderate!);
-          if (!out.ok) {
-            log("assistant reply withheld (moderation)", new Error("policy"));
-            outputRefused = true;
-            parts = [{ type: "text", text: out.message }] as typeof parts;
-          }
+        } else if (retractedMessage && finish === "stop") {
+          // The reply was already streamed and retracted live; what is stored (and shown on reload) is the refusal instead.
+          outputRefused = true;
+          parts = [{ type: "text", text: retractedMessage }] as typeof parts;
         }
 
         const turn: TurnOutcome = {
@@ -516,6 +543,19 @@ export async function runChatTurn(
     stream,
     consumeSseStream: ({ stream: sse }) => deps.registry.attach(chatId, runId, sse),
   });
+
+  /** The input gate: the message text (rules unless server-written, then moderation), then any attached images. */
+  async function screenRequest(text: string, serverWritten: boolean): Promise<Screen> {
+    if (!deps.safety) return { ok: true };
+    const typed = await screenUserText(text, metered.moderate!, { serverWritten });
+    if (!typed.ok) return typed;
+    const urls = body.message.parts.flatMap((p) => (p.type === "file" && p.mediaType.startsWith("image/") ? [p.url] : []));
+    if (urls.length > 0 && deps.safety.moderateImages) {
+      const m = await deps.safety.moderateImages(urls, profileId).catch(() => null);
+      if (m?.flagged) return refusal("moderation");
+    }
+    return { ok: true };
+  }
 
   /** Everything between taking the lock and streaming. Any throw here releases the lock. */
   async function prepareTurn() {
@@ -607,9 +647,10 @@ export async function runChatTurn(
       documentContext: body.documentContext ?? null,
       visuals: deps.visuals ?? null,
       saveIdeas: deps.saveIdeas ?? null,
+      cleanSource,
       screenText: deps.safety
         ? async (text) => {
-            const out = await screenOutput(text, metered.moderate!);
+            const out = await screenGenerated(text, metered.moderate!);
             if (out.ok) return null;
             blockedMessage = out.message;
             return out.message;

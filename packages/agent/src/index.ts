@@ -80,7 +80,7 @@ export { selectResearchProvider, type ResearchProvider } from "./research/provid
 export { visualTools, suggestVisualsRun, ConceptSchema, VISUAL_TYPES, VISUAL_ASPECTS, NEEDS_POST as NEEDS_POST_FOR_VISUALS } from "./tools/visuals";
 export type { SuggestVisualsOutput, ProposeVisualOutput, EditVisualOutput, VisualConcept } from "./tools/visuals";
 
-export { policyScreen, screenInput, screenOutput, SAFETY_RULES, type ChatSafety, type Screen } from "./safety";
+export { policyScreen, screenGenerated, screenSourceText, screenUserText, cleanSource, SAFETY_RULES, type ChatSafety, type Screen } from "./safety";
 export { editDelta, learnFromEdit, noteDocumentEdit, runStyleLearn, LEARN_DELAY_MS, LEARN_MIN_RATIO, type EditDelta, type LearnResult, type LearnOutcome } from "./writing/learn-edits";
 
 export { assignSources, isIdeasRequest, sourceBadge, type AssignInput, type IdeaSource, type IdeaSourceKind } from "./writing/ideas";

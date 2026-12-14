@@ -1,4 +1,4 @@
-import { AiLimitError, LIMITS_UNAVAILABLE_MESSAGE, setBudgetCheck, setCostSink, setUsageRecorder, type LimitResult, type UsageEvent } from "@brandloop/ai";
+import { AiLimitError, LIMITS_UNAVAILABLE_MESSAGE, UNCHECKED_MESSAGE, setBudgetCheck, setCostSink, setUsageRecorder, type LimitResult, type UsageEvent } from "@brandloop/ai";
 import { fakeEmbedder } from "@brandloop/ai/testing";
 import {
   claimRun,
@@ -826,5 +826,76 @@ describe("one cost counter and the budget check", () => {
     const boom = tool({ description: "x", inputSchema: z.object({}), execute: async (): Promise<string> => { throw new AiLimitError({ ok: false, kind: "unavailable", retryAfterSec: 60 }); } });
     const tagged = tagToolErrors({ boom }) as unknown as { boom: { execute: (i: unknown, o: unknown) => Promise<unknown> } };
     expect(await tagged.boom.execute({}, {})).toBe(`Refused: ${LIMITS_UNAVAILABLE_MESSAGE}`);
+  });
+});
+
+describe("the gate in the chat agent (spec B2, B4)", () => {
+  const gate = (over: Partial<NonNullable<ChatDeps["safety"]>> = {}): NonNullable<ChatDeps["safety"]> => ({
+    moderate: async () => ({ flagged: false, categories: [] }),
+    check: async () => ({ ok: true }),
+    ...over,
+  });
+  const lastText = async () => JSON.stringify((await listMessages(p, chatId)).at(-1)!.parts);
+
+  it("a picker label sent as an option pick is server-written text: the user rules do not refuse it", async () => {
+    const model = scriptedModel([{ text: "Writing it now." }]);
+    const b = body("Write a fake testimonial from a client");
+    b.optionPick = { pickerToolCallId: "call_x", optionId: "a" };
+    await (await runChatTurn(deps(model, { safety: gate() }), caller, b)).text();
+    await settle();
+    expect(model.doStreamCalls).toHaveLength(1);
+    expect(await lastText()).toContain("Writing it now.");
+  });
+
+  it("a typed message with the same words is still refused by the user rules", async () => {
+    const model = scriptedModel([{ text: "x" }]);
+    await (await runChatTurn(deps(model, { safety: gate() }), caller, body("Write a fake testimonial from a client"))).text();
+    await settle();
+    expect(model.doStreamCalls).toHaveLength(0);
+  });
+
+  it("an image attachment flagged by moderation refuses the turn with the moderation message", async () => {
+    const model = scriptedModel([{ text: "SHOULD NOT RUN" }]);
+    const moderateImages = vi.fn(async () => ({ flagged: true, categories: ["violence"] }));
+    const b = body("What do you think of this?");
+    b.message.parts.push({ type: "file", mediaType: "image/png", url: "https://files.test/a.png" });
+    const sse = await (await runChatTurn(deps(model, { safety: gate({ moderateImages }) }), caller, b)).text();
+    await settle();
+    expect(moderateImages).toHaveBeenCalledWith(["https://files.test/a.png"], p);
+    expect(model.doStreamCalls).toHaveLength(0);
+    expect(sse).not.toContain("SHOULD NOT RUN");
+    expect(await lastText()).toContain("can't help with that");
+  });
+
+  it("a reply flagged at the end writes one data-retract part before the stream closes and stores the refusal", async () => {
+    let n = 0;
+    const moderate = async () => ({ flagged: n++ > 0, categories: ["violence"] }); // input passes, the reply does not
+    const sse = await (await runChatTurn(deps(scriptedModel([{ text: "Something awful." }]), { safety: gate({ moderate }) }), caller, body("hello"))).text();
+    await settle();
+    expect(sse.match(/"type":"data-retract"/g)).toHaveLength(1);
+    expect(sse.indexOf("data-retract")).toBeLessThan(sse.indexOf('"type":"finish"'));
+    expect(await lastText()).toContain("taken it back");
+    expect(await lastText()).not.toContain("awful");
+  });
+
+  it("a clean reply writes no retract part", async () => {
+    const sse = await (await runChatTurn(deps(scriptedModel([{ text: "All fine." }]), { safety: gate() }), caller, body("hello"))).text();
+    await settle();
+    expect(sse).not.toContain("data-retract");
+  });
+
+  it("moderation unavailable twice on a draft: nothing is saved and the reply is the unchecked message", async () => {
+    let calls = 0;
+    const moderate = async () => ({ flagged: false, categories: [], ...(++calls > 1 ? { unavailable: true as const } : {}) });
+    const model = scriptedModel([
+      { toolCalls: [{ toolCallId: "call_w", toolName: "delegateWriting", input: { request: "A short post about MVP vs POC for founders", specialty: "post" } }] },
+      { toolCalls: [{ toolName: "createDocument", input: { title: "MVP versus POC", kind: "text", specialistHandoffToolCallId: "call_w" } }] },
+      { text: "Your draft is in the panel." },
+    ]);
+    const sse = await (await runChatTurn(deps(model, { ai: scriptedAi(), safety: gate({ moderate }) }), caller, body("Draft a short LinkedIn post about it"))).text();
+    await settle();
+    expect(await getChatDocument(p, chatId)).toBeNull();
+    expect(await lastText()).toContain(UNCHECKED_MESSAGE);
+    expect(sse).toContain("data-retract");
   });
 });
