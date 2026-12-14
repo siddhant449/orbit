@@ -54,7 +54,16 @@ function downloadCsv(view: AnalyticsView) {
  * LinkedIn statistics sync); nothing here is sample data. The page renders `AnalyticsOffline` until LinkedIn is
  * connected.
  */
-export function AnalyticsDashboard({ views, initialRange = 30 }: { views: Partial<Record<Range, AnalyticsView>>; initialRange?: Range }) {
+export function AnalyticsDashboard({
+  views,
+  initialRange = 30,
+  showEngage = false,
+}: {
+  views: Partial<Record<Range, AnalyticsView>>;
+  initialRange?: Range;
+  /** Engage is a hidden page until LinkedIn is available (lib/features.ts); the link only exists when it is not. */
+  showEngage?: boolean;
+}) {
   const [range, setRange] = useState<Range>(initialRange);
   const [compare, setCompare] = useState(true);
   const view = views[range] ?? views[30] ?? Object.values(views)[0];
@@ -68,10 +77,12 @@ export function AnalyticsDashboard({ views, initialRange = 30 }: { views: Partia
         onRange={setRange}
         actions={
           <>
-            <Link href="/engage?view=leads" className={chip}>
-              <span aria-hidden="true" className="size-1.5 rounded-full bg-accent-text" />
-              {view.whoEngaged}
-            </Link>
+            {showEngage && (
+              <Link href="/engage?view=leads" className={chip}>
+                <span aria-hidden="true" className="size-1.5 rounded-full bg-accent-text" />
+                {view.whoEngaged}
+              </Link>
+            )}
             <button type="button" className={pillClass({ selected: compare, className: "!min-h-8 text-xs" })} aria-pressed={compare} onClick={() => setCompare((c) => !c)}>
               Compare
             </button>

@@ -22,7 +22,8 @@ describe("HomeCards", () => {
     expect(html).toContain("Start the 30-day challenge");
     expect(html).toContain("One proven format every weekday");
     expect(html).toContain('href="/challenge"');
-    expect(html).toContain("Daily goals arrive with Activities");
+    expect(html).toMatch(/<a href="\/activities"[^>]*>[\s\S]*Activities/);
+    expect(html).not.toContain("arrive with Activities");
     expect(html).toContain("Build your strategy");
     expect(html).toContain('href="/strategy"');
     expectNoSamples(html);

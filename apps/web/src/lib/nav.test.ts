@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isActive, mobileTabs, paletteValue, primaryNav, sectionFor, sections } from "./nav";
+import { featureFlags } from "./features";
+import { isActive, mobileTabs, navFor, paletteValue, primaryNav, sectionFor, sections } from "./nav";
 
 describe("primary nav", () => {
   it("is Orbit's six items in order, New draft carrying the ⌘J hint and no counts yet", () => {
@@ -46,5 +47,33 @@ describe("section nav (O3: E10-E12, D7)", () => {
     expect(hooks.href).toBe("/templates");
     expect(paletteValue(hooks).split(" ")).toContain("hooks");
     expect(paletteValue(hooks)).toMatch(/^Templates /);
+  });
+});
+
+describe("navFor (hidden surfaces)", () => {
+  const hidden = ["/engage", "/inspiration", "/following", "/settings/billing", "/settings/community", "/settings/help"];
+  const off = featureFlags({});
+  const hrefsOf = (n: ReturnType<typeof navFor>) => [
+    ...n.primaryNav.map((i) => i.href),
+    ...n.mobileTabs.map((i) => i.href),
+    ...n.sections.flatMap((s) => [...s.matches, ...s.groups.flatMap((g) => g.items.map((i) => i.href))]),
+  ];
+
+  it("with everything off, points at none of the six hidden pages and has no empty group", () => {
+    const n = navFor(off);
+    const all = hrefsOf(n);
+    for (const h of hidden) expect(all).not.toContain(h);
+    expect(n.sections.every((s) => s.groups.every((g) => g.items.length > 0))).toBe(true);
+    for (const keep of ["/posts", "/ideas", "/activities", "/analytics", "/settings/integrations"]) expect(all).toContain(keep);
+    expect(n.sections.find((s) => s.id === "settings")!.groups.map((g) => g.label)).toEqual(["Account"]);
+  });
+
+  it("with linkedin on, Engage is back", () => {
+    expect(navFor({ ...off, linkedin: true, engage: true }).primaryNav.map((i) => i.href)).toContain("/engage");
+  });
+
+  it("every section's matches stay navigable through sectionFor", () => {
+    expect(sectionFor("/ideas", navFor(off).sections)?.id).toBe("ideas");
+    expect(sectionFor("/inspiration", navFor(off).sections)).toBeNull();
   });
 });

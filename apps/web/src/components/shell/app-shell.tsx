@@ -9,7 +9,9 @@ import { CloseIcon } from "@brandloop/ui/icons";
 import { Grain, cn, useMediaQuery } from "@brandloop/ui";
 import { DeferredSmoothScroll } from "@brandloop/ui/scroll";
 import type { ShellAccount } from "@/lib/account";
-import { sectionFor } from "@/lib/nav";
+import type { FeatureId } from "@/lib/features";
+import { navFor, sectionFor } from "@/lib/nav";
+import { FeaturesProvider } from "./features-context";
 import { AccountProvider } from "./account-context";
 import { MobileHeader } from "./mobile-header";
 import { MobileTabbar } from "./mobile-tabbar";
@@ -72,10 +74,10 @@ function focusComposerSoon() {
  * section sub-nav) and the main column on `ground` with the ambient glow and static grain behind it. Below 768 px the
  * sidebar gives way to the mobile header, the bottom tab bar and the navigation drawer. Routes switch instantly.
  */
-export function AppShell({ account, children }: { account: ShellAccount; children: ReactNode }) {
+export function AppShell({ account, flags, children }: { account: ShellAccount; flags: Record<FeatureId, boolean>; children: ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const section = sectionFor(pathname);
+  const section = sectionFor(pathname, navFor(flags).sections);
   // Post editor: document mode. The sidebar steps aside (the chat column carries the way back) to give the editor room.
   const [peek, setPeek] = useState<string | null>(null);
   const focusMode = /^\/posts\/[^/]+\/?$/.test(pathname) && peek !== pathname;
@@ -125,6 +127,7 @@ export function AppShell({ account, children }: { account: ShellAccount; childre
 
   return (
     <AccountProvider account={account}>
+      <FeaturesProvider flags={flags}>
       <SWRConfig value={SWR_OPTIONS}>
       <div className="relative flex h-svh overflow-hidden bg-ground text-text">
         <span aria-hidden="true" className="orbit-ambient" />
@@ -193,6 +196,7 @@ export function AppShell({ account, children }: { account: ShellAccount; childre
 
       {paletteUsed && <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} />}
       </SWRConfig>
+      </FeaturesProvider>
     </AccountProvider>
   );
 }

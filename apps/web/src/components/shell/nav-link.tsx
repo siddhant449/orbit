@@ -3,7 +3,8 @@
 import { IntentLink as Link } from "@/components/shell/intent-link";
 import { m } from "motion/react";
 import { cn, springLayout } from "@brandloop/ui";
-import { isActive, primaryNav, type NavItem } from "@/lib/nav";
+import { isActive, type NavItem } from "@/lib/nav";
+import { useNav } from "./features-context";
 
 const SHORTCUT_KEYS: Record<string, string> = { "⌘J": "Meta+J Control+J" };
 
@@ -75,6 +76,7 @@ export function MainNav({
   indicatorId?: string;
   className?: string;
 }) {
+  const { primaryNav } = useNav();
   return (
     <nav aria-label="Main" className={cn("flex flex-col gap-1", className)}>
       {primaryNav.map((item) => (

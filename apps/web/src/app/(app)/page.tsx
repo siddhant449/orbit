@@ -1,6 +1,7 @@
 import { HomeChat } from "@/components/chat/home-chat";
 import { HomeCards } from "@/components/home/home-cards";
 import { getAccount } from "@/lib/account";
+import { featureFlags } from "@/lib/features";
 import { greetingFor } from "@/lib/greeting";
 import { promptParam } from "@/lib/prompt-param";
 import { latestChatOf, summarizeStrategy } from "@/lib/home-summary";
@@ -19,7 +20,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const slug = params.template;
   const template = profile && typeof slug === "string" ? await ownTemplateBySlug(profile.id, slug) : null;
   const [voices, selected, strategy, latest, checklist] = profile
-    ? await Promise.all([listVoices(profile.id), getSelectedVoice(profile.id), getStrategy(profile.id), getLatestChat(profile.id), getChecklist(profile.id)])
+    ? await Promise.all([listVoices(profile.id), getSelectedVoice(profile.id), getStrategy(profile.id), getLatestChat(profile.id), getChecklist(profile.id, { linkedinAvailable: featureFlags().linkedin })])
     : [[], null, null, null, null];
   return (
     <HomeChat

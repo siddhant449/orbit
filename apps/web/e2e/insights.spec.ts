@@ -42,11 +42,13 @@ async function sweep(page: Page, route: string, name: string) {
   }
 }
 
-test("analytics: not connected, real drafting numbers, connect pill", async ({ page }) => {
+test("analytics: real drafting numbers, no connect control", async ({ page }) => {
   await signIn(page);
   await page.goto("/analytics");
   await expect(page.getByRole("heading", { level: 1, name: "Analytics" })).toBeVisible();
-  await expect(page.getByText("LinkedIn not connected")).toBeVisible();
+  await expect(page.getByText("From your drafts in Orbit")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Connect LinkedIn" })).toHaveCount(0);
+  await expect(page.getByText("Coming later", { exact: false })).toHaveCount(0);
   for (const label of ["Posts drafted", "Writing streak", "Revisions", "Active days"]) {
     await expect(page.getByText(label, { exact: true })).toBeVisible();
   }
@@ -61,13 +63,12 @@ test("analytics: not connected, real drafting numbers, connect pill", async ({ p
   await expect(range.getByRole("radio", { name: "7 days" })).toHaveAttribute("aria-checked", "true");
   await expect(page.getByRole("img", { name: /last 7 days/ })).toBeVisible();
 
-  await page.getByRole("link", { name: "Connect LinkedIn" }).first().click();
-  await expect(page).toHaveURL(/\/settings\/integrations$/);
-
   await sweep(page, "/analytics", "analytics");
 });
 
+// Engage is hidden until LinkedIn is available (src/lib/features.ts); routes.spec.ts asserts the 404. Runs once it is on.
 test("engage: empty queue and inbox, tabs, draft a reply opens a prefilled chat", async ({ page }) => {
+  test.skip(!process.env.E2E_ENGAGE, "Engage is hidden while LinkedIn is unavailable");
   await signIn(page);
   await page.goto("/engage");
   await expect(page.getByRole("heading", { level: 1, name: "Engage" })).toBeVisible();
@@ -113,4 +114,18 @@ test("engage: empty queue and inbox, tabs, draft a reply opens a prefilled chat"
   await expect(page.getByRole("radio", { name: "Leads inbox" })).toHaveAttribute("aria-checked", "true");
 
   await sweep(page, "/engage", "engage");
+});
+
+test("no page shows a control that only says not available yet", async ({ page }) => {
+  await signIn(page);
+  for (const route of ["/settings/integrations", "/posts", "/posts?view=calendar", "/analytics", "/"]) {
+    await page.goto(route);
+    await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+    for (const text of ["Coming soon", "Coming later", "Not available yet"]) {
+      await expect(page.getByText(text, { exact: false }), `${route}: ${text}`).toHaveCount(0);
+    }
+  }
+  await page.goto("/settings/integrations");
+  await expect(page.getByRole("heading", { name: "AI assistants" })).toBeVisible();
+  await expect(page.getByRole("button", { name: /^(Connect|Set up)/ })).toHaveCount(0);
 });

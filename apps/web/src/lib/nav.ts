@@ -28,6 +28,7 @@ import {
   Telescope,
   Library,
 } from "lucide-react";
+import { isRouteAvailable, type FeatureId } from "./features";
 
 /** Orbit icons and the few lucide icons Orbit does not draw both fit (className, size, aria-hidden). */
 export type NavIcon = ComponentType<IconProps>;
@@ -116,9 +117,25 @@ export const sections: Section[] = [
   },
 ];
 
-export function sectionFor(pathname: string): Section | null {
+type Flags = Record<FeatureId, boolean>;
+
+/** The navigation for the features that exist now: unavailable items, their emptied groups and their `matches` entries are dropped. */
+export function navFor(flags: Flags): { primaryNav: NavItem[]; mobileTabs: NavItem[]; sections: Section[] } {
+  const ok = (i: NavItem) => isRouteAvailable(i.href, flags);
+  return {
+    primaryNav: primaryNav.filter(ok),
+    mobileTabs: mobileTabs.filter(ok),
+    sections: sections.map((s) => ({
+      ...s,
+      matches: s.matches.filter((m) => isRouteAvailable(m, flags)),
+      groups: s.groups.map((g) => ({ ...g, items: g.items.filter(ok) })).filter((g) => g.items.length > 0),
+    })),
+  };
+}
+
+export function sectionFor(pathname: string, list: Section[] = sections): Section | null {
   return (
-    sections.find((s) => s.matches.some((m) => pathname === m || pathname.startsWith(`${m}/`))) ??
+    list.find((s) => s.matches.some((m) => pathname === m || pathname.startsWith(`${m}/`))) ??
     null
   );
 }

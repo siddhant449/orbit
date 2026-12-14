@@ -85,10 +85,17 @@ describe("filterPosts", () => {
 
 describe("boardColumns", () => {
   it("maps columns to what exists: drafts are real, ideas, scheduled and published are empty", () => {
-    const cols = boardColumns([post({ id: "a" }), post({ id: "b" })]);
+    const cols = boardColumns([post({ id: "a" }), post({ id: "b" })], true);
     expect(cols.map((c) => c.id)).toEqual(["all", "ideas", "draft", "scheduled", "published"]);
     expect(cols.map((c) => c.posts.length)).toEqual([2, 0, 2, 0, 0]);
     expect(cols.map((c) => c.label)).toEqual(["All posts", "Ideas", "Draft", "Scheduled", "Published"]);
+  });
+});
+
+describe("boardColumns without LinkedIn", () => {
+  it("leaves out Scheduled and Published", () => {
+    const cols = boardColumns([post({ id: "a" })]);
+    expect(cols.map((c) => c.id)).toEqual(["all", "ideas", "draft"]);
   });
 });
 

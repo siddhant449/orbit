@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
+// The page is a server component: stub what it reads from the request and the database, and the client panel.
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ host: "localhost:3000" }) }));
+vi.mock("@/lib/mcp-settings-api", () => ({ loadMcpSettings: async () => ({}) }));
+vi.mock("@/components/settings/assistants-panel", () => ({
+  AssistantsPanel: ({ serverUrl }: { serverUrl: string }) => <div data-testid="assistants">{serverUrl}</div>,
+}));
 
 const { default: IntegrationsPage } = await import("./page");
 
@@ -12,18 +17,22 @@ const textNodes = (html: string) =>
     .map((s) => s.trim())
     .filter(Boolean);
 
-describe("Integrations (B12, honest states)", () => {
-  const html = renderToStaticMarkup(<IntegrationsPage />);
+describe("Integrations (only what works)", async () => {
+  const html = renderToStaticMarkup(await IntegrationsPage());
   const texts = textNodes(html);
 
-  it("renders the p14 sections", () => {
-    for (const h of ["Integrations", "Social accounts", "AI assistants", "Developers", "Apps"]) expect(texts).toContain(h);
-    expect(texts).toContain("Connect LinkedIn");
+  it("shows the AI assistants panel and nothing else", () => {
+    expect(texts).toContain("Integrations");
+    expect(texts).toContain("AI assistants");
+    expect(html).toContain('data-testid="assistants"');
+    expect(html).toContain("http://localhost:3000/api/mcp");
+    for (const gone of ["Social accounts", "Developers", "Apps", "WhatsApp"]) expect(texts).not.toContain(gone);
   });
 
-  it("never claims a connection: no element reads Active or Connected", () => {
-    expect(texts).not.toContain("Active");
-    expect(texts).not.toContain("Connected");
+  it("has no button named Connect or Set up", () => {
+    expect(html).not.toMatch(/<button[^>]*>/);
+    expect(html).not.toMatch(/>(Connect|Set up)[^<]*</);
+    expect(html).not.toMatch(/aria-label="(Connect|Set up)/);
   });
 
   it("says Orbit, not Brandloop", () => {

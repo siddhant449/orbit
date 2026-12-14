@@ -43,7 +43,7 @@ const SNAPSHOT: AnalyticsSnapshot = {
 const ARTBOARD = ["1,842,310", "296,540", "Why we killed the free tier", "Who engaged · 212", "28.4k", "Sample data"];
 
 describe("AnalyticsDashboard (connected)", () => {
-  const html = renderToStaticMarkup(<AnalyticsDashboard views={{ 30: buildAnalyticsView(SNAPSHOT, NOW) }} />);
+  const html = renderToStaticMarkup(<AnalyticsDashboard views={{ 30: buildAnalyticsView(SNAPSHOT, NOW) }} showEngage />);
 
   it("renders the status line, stats, chart, top posts and best time from the view model", () => {
     expect(html).toContain("LinkedIn connected · official API · refreshed 2h ago");
@@ -59,6 +59,11 @@ describe("AnalyticsDashboard (connected)", () => {
     expect(html).toContain("Export CSV");
   });
 
+  it("has no link to Engage unless it is available", () => {
+    const off = renderToStaticMarkup(<AnalyticsDashboard views={{ 30: buildAnalyticsView(SNAPSHOT, NOW) }} />);
+    expect(off).not.toContain("/engage");
+  });
+
   it("carries no artboard sample data", () => {
     for (const s of ARTBOARD) expect(html).not.toContain(s);
   });
@@ -71,12 +76,12 @@ function offline(versions: { createdAt: Date; source: string }[], documents: { c
 }
 
 describe("AnalyticsOffline (not connected)", () => {
-  it("says LinkedIn isn't connected, links to integrations and shows no LinkedIn numbers", () => {
+  it("shows no LinkedIn numbers, no Connect LinkedIn control and no coming-later panel", () => {
     const html = offline([], []);
-    expect(html).toContain("LinkedIn not connected");
-    expect(html).toContain('href="/settings/integrations"');
-    expect(html).toContain("Connect LinkedIn");
-    expect(html).toContain("See how your posts land");
+    expect(html).toContain("From your drafts in Orbit");
+    expect(html).not.toContain("Connect LinkedIn");
+    expect(html).not.toContain("Coming later");
+    expect(html).not.toContain("See how your posts land");
     expect(html).not.toContain("LinkedIn connected ·");
     expect(html).toContain("Nothing saved in the last 30 days.");
     expect(html).toContain("Start a draft");

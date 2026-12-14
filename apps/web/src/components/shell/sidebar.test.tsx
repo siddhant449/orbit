@@ -10,11 +10,11 @@ const { MainNav } = await import("./nav-link");
 const { SprintCard, sprintCopy, sprintStateOf } = await import("./sprint-card");
 
 describe("MainNav", () => {
-  it("renders the six links inside nav Main, the current one marked", () => {
+  it("renders the five links (Engage is hidden until LinkedIn is available) inside nav Main, the current one marked", () => {
     const html = renderToStaticMarkup(<MainNav pathname="/ideas" />);
     expect(html).toMatch(/^<nav aria-label="Main"/);
     const names = [...html.matchAll(/<a [^>]*>([\s\S]*?)<\/a>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, "").replace("⌘J", "").trim());
-    expect(names).toEqual(["New draft", "Posts", "Ideas", "Activities", "Engage", "Analytics"]);
+    expect(names).toEqual(["New draft", "Posts", "Ideas", "Activities", "Analytics"]);
     expect(html).toMatch(/<a href="\/ideas"[^>]*aria-current="page"/);
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
   });
