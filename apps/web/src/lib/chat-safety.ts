@@ -34,7 +34,8 @@ async function moderateAttachedImages(urls: string[], profileId: string, mock: b
       const file = await readFile(profileId, path.slice(UPLOAD_PATH_PREFIX.length));
       if (file) images.push(`data:${file.contentType};base64,${file.bytes.toString("base64")}`);
     } catch {
-      /* an unreadable attachment is not checked here */
+      // Storage failed: the image can't be checked, so the turn is refused rather than sent on unchecked.
+      return { flagged: false, categories: [], unavailable: true as const };
     }
   }
   return createImageModerator()(images);

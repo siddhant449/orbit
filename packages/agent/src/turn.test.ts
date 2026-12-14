@@ -941,6 +941,31 @@ describe("the gate in the chat agent (spec B2, B4)", () => {
     expect(await lastText()).toContain("can't help with that");
   });
 
+  it("an image check that cannot run refuses the turn with the fixed text and never reaches the model", async () => {
+    const TEXT = "That image couldn't be checked right now. Try again in a minute, or send the message without it.";
+    for (const moderateImages of [vi.fn(async () => { throw new Error("down"); }), vi.fn(async () => ({ flagged: false, categories: [], unavailable: true as const }))]) {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const model = scriptedModel([{ text: "SHOULD NOT RUN" }]);
+      const b = body("What do you think of this?");
+      b.message.parts.push({ type: "file", mediaType: "image/png", url: "https://files.test/a.png" });
+      const sse = await (await runChatTurn(deps(model, { safety: gate({ moderateImages }) }), caller, b)).text();
+      await settle();
+      expect(model.doStreamCalls).toHaveLength(0);
+      expect(sse).not.toContain("SHOULD NOT RUN");
+      expect(await lastText()).toContain(TEXT);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("a clean image check lets the turn run", async () => {
+    const model = scriptedModel([{ text: "Nice picture." }]);
+    const b = body("What do you think of this?");
+    b.message.parts.push({ type: "file", mediaType: "image/png", url: "data:image/png;base64,iVBORw0KGgo=" });
+    await (await runChatTurn(deps(model, { safety: gate({ moderateImages: async () => ({ flagged: false, categories: [] }) }) }), caller, b)).text();
+    await settle();
+    expect(model.doStreamCalls).toHaveLength(1);
+  });
+
   it("a reply flagged at the end writes one data-retract part before the stream closes and stores the refusal", async () => {
     let n = 0;
     const moderate = async () => ({ flagged: n++ > 0, categories: ["violence"] }); // input passes, the reply does not

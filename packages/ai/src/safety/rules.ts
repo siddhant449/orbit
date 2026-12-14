@@ -8,6 +8,8 @@ export type Screen = { ok: true } | { ok: false; kind: ScreenKind; message: stri
 
 const BASE = "I can't help with that. I'm here to write LinkedIn posts that are honest and in your own voice.";
 export const UNCHECKED_MESSAGE = "Couldn't check this just now. Try again.";
+/** An image that could not be checked (the moderation service is down or unconfigured): it is never let through. */
+export const IMAGE_UNCHECKED_MESSAGE = "That image couldn't be checked right now. Try again in a minute, or send the message without it.";
 export const SCREEN_MESSAGES: Record<ScreenKind, string> = {
   moderation: `${BASE} Tell me what you'd like to share instead and I'll help with that.`,
   scam: `${BASE} I won't write anything meant to mislead or defraud people. I can help you write about what you really offer.`,

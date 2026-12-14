@@ -2,7 +2,7 @@ import type { AiClient } from "@brandloop/ai";
 import { SOURCE_DROPPED_MARKER, UNCHECKED_MESSAGE } from "@brandloop/ai";
 import { OUTPUT_SHOULD_BLOCK, OUTPUT_SHOULD_PASS } from "@brandloop/ai/testing";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { appModerate, checkGenerated, checkSource, gateAi, GeneratedTextRefused } from "./safety";
+import { appModerate, checkGenerated, checkSource, gateAi, GeneratedTextRefused, screenImageBytes } from "./safety";
 
 afterEach(() => vi.unstubAllEnvs());
 
@@ -53,5 +53,39 @@ describe("gateAi", () => {
     expect(await gateAi(ai({ title: "Fine" })).json({} as never)).toEqual({ title: "Fine" });
     await expect(gateAi(ai({ title: "moderation-test-flag" })).json({} as never)).rejects.toBeInstanceOf(GeneratedTextRefused);
     await expect(gateAi(ai("moderation-test-flag")).text({} as never)).rejects.toBeInstanceOf(GeneratedTextRefused);
+  });
+});
+
+describe("screenImageBytes (an upload fails closed)", () => {
+  const png = new Uint8Array([137, 80, 78, 71]);
+  const TEXT = "That image couldn't be checked right now. Try again in a minute, or send the message without it.";
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("passes an ordinary image in mock mode and refuses the marker with 422", async () => {
+    vi.stubEnv("AI_MOCK_MODEL", "1");
+    expect(await screenImageBytes(png, "image/png", "photo.png")).toEqual({ ok: true });
+    expect(await screenImageBytes(png, "image/png", "moderation-test-flag.png")).toMatchObject({ ok: false, status: 422 });
+  });
+
+  it("refuses with 503 and the fixed text when no key is set", async () => {
+    vi.stubEnv("AI_MOCK_MODEL", "");
+    vi.stubEnv("OPENAI_API_KEY", "");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(await screenImageBytes(png, "image/png", "photo.png")).toEqual({ ok: false, status: 503, message: TEXT });
+  });
+
+  it("refuses with 503 when the moderation service errors", async () => {
+    vi.stubEnv("AI_MOCK_MODEL", "");
+    vi.stubEnv("OPENAI_API_KEY", "sk-test-not-real");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("down", { status: 500 })));
+    expect(await screenImageBytes(png, "image/png", "photo.png")).toMatchObject({ ok: false, status: 503, message: TEXT });
+  });
+
+  it("passes when the service answers clean", async () => {
+    vi.stubEnv("AI_MOCK_MODEL", "");
+    vi.stubEnv("OPENAI_API_KEY", "sk-test-not-real");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ results: [{ flagged: false, categories: {} }] })));
+    expect(await screenImageBytes(png, "image/png", "photo.png")).toEqual({ ok: true });
   });
 });

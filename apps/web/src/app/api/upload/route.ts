@@ -4,8 +4,7 @@ import { IMAGE_TYPES, KNOWLEDGE_LIMITS, resolveUploadMime, verifyUpload } from "
 import { getAccount } from "@/lib/account";
 import { knowledgeErrorResponse, startIngest, uploadStore, publicItem } from "@/lib/knowledge";
 import { guardAi } from "@/lib/ai-guard";
-import { moderateImageBytes } from "@/lib/safety";
-import { SCREEN_MESSAGES } from "@brandloop/ai";
+import { screenImageBytes } from "@/lib/safety";
 
 const SLACK_BYTES = 1024 * 1024;
 
@@ -55,8 +54,9 @@ export async function POST(request: Request) {
 
   const isImageFile = trusted in IMAGE_TYPES;
   // An image is moderated before it is stored or read by any model.
-  if (isImageFile && (await moderateImageBytes(bytes, trusted, file.name)).flagged) {
-    return NextResponse.json({ error: SCREEN_MESSAGES.moderation }, { status: 422 });
+  if (isImageFile) {
+    const screened = await screenImageBytes(bytes, trusted, file.name);
+    if (!screened.ok) return NextResponse.json({ error: screened.message }, { status: screened.status });
   }
   const fileKey = await uploadStore.put(bytes, trusted);
   let itemId: string | undefined;

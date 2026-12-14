@@ -1,4 +1,4 @@
-import { AI_PAUSED_MESSAGE, LIMITS_UNAVAILABLE_MESSAGE, aiErrorUserMessage, isAiLimitError, reportProviderError, bindEmbedder, bindModerate, bindUsage, limitMessage, refusal, reportUsage, type AiClient, type Embedder, type LimitResult } from "@brandloop/ai";
+import { AI_PAUSED_MESSAGE, IMAGE_UNCHECKED_MESSAGE, LIMITS_UNAVAILABLE_MESSAGE, aiErrorUserMessage, isAiLimitError, reportProviderError, bindEmbedder, bindModerate, bindUsage, limitMessage, refusal, reportUsage, type AiClient, type Embedder, type LimitResult } from "@brandloop/ai";
 import {
   ChatError,
   claimRun,
@@ -722,7 +722,9 @@ export async function runChatTurn(
     const urls = body.message.parts.flatMap((p) => (p.type === "file" && p.mediaType.startsWith("image/") ? [p.url] : []));
     if (urls.length > 0 && deps.safety.moderateImages) {
       const m = await deps.safety.moderateImages(urls, profileId).catch(() => null);
-      if (m?.flagged) return refusal("moderation");
+      // Fail closed: an image whose check could not run is not sent to the model.
+      if (!m || m.unavailable) return { ok: false, kind: "unchecked", message: IMAGE_UNCHECKED_MESSAGE };
+      if (m.flagged) return refusal("moderation");
     }
     return { ok: true };
   }

@@ -1,4 +1,4 @@
-import { createImageModerator, createModerator, screenGenerated, screenSourceText, type AiClient, type Moderate, type ModerationResult, type Screen } from "@brandloop/ai";
+import { IMAGE_UNCHECKED_MESSAGE, SCREEN_MESSAGES, createImageModerator, createModerator, screenGenerated, screenSourceText, type AiClient, type Moderate, type ModerationResult, type Screen } from "@brandloop/ai";
 import { isMockMode } from "@/lib/chat-deps";
 import { mockModerate } from "@/lib/chat-safety";
 import { GeneratedTextRefused } from "@/lib/safety-error";
@@ -45,8 +45,16 @@ export function gateAi(ai: AiClient, check: (text: string) => Promise<Screen> = 
   };
 }
 
-/** Moderation for an uploaded image. Mock mode flags the literal marker in the file name; an outage lets the image through. */
+/** Moderation for an uploaded image. Mock mode flags the literal marker in the file name. An outage is reported as `unavailable`. */
 export async function moderateImageBytes(bytes: Uint8Array, contentType: string, name: string): Promise<ModerationResult> {
   if (isMockMode()) return /moderation-test-flag/i.test(name) ? { flagged: true, categories: ["harassment"] } : { flagged: false, categories: [] };
   return createImageModerator()([`data:${contentType};base64,${Buffer.from(bytes).toString("base64")}`]);
+}
+
+/** What the upload route does with an image: 422 when flagged, 503 when the check could not run (it fails closed), else ok. */
+export async function screenImageBytes(bytes: Uint8Array, contentType: string, name: string): Promise<{ ok: true } | { ok: false; status: 422 | 503; message: string }> {
+  const m = await moderateImageBytes(bytes, contentType, name).catch(() => null);
+  if (!m || m.unavailable) return { ok: false, status: 503, message: IMAGE_UNCHECKED_MESSAGE };
+  if (m.flagged) return { ok: false, status: 422, message: SCREEN_MESSAGES.moderation };
+  return { ok: true };
 }
