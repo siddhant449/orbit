@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OMITTED_OUTPUT, windowHistory } from "./history";
+import { OMITTED_OUTPUT, trimLongUserMessage, windowHistory } from "./history";
 import type { ChatUIMessage } from "./tools";
 
 let n = 0;
@@ -113,5 +113,35 @@ describe("windowHistory pickers", () => {
     const out = windowHistory(msgs, { fullToolOutputs: 2 });
     expect((out[1]!.parts[0] as { output: unknown }).output).toBe(OMITTED_OUTPUT);
     expect((out[3]!.parts[0] as { output: { question?: string } }).output.question).toBe("Which idea?");
+  });
+});
+
+describe("trimLongUserMessage (spec A8)", () => {
+  it("cuts the newest user message to the history budget and says so", () => {
+    const long = text("user", "word ".repeat(40_000));
+    const { messages, trimmed } = trimLongUserMessage([text("user", "earlier"), text("assistant", "ok"), long], long.id, { maxChars: 96_000 });
+    expect(trimmed).toBe(true);
+    const out = messages.at(-1)!;
+    expect(JSON.stringify(out.parts).length).toBeLessThanOrEqual(96_000);
+    expect(JSON.stringify(out.parts).length).toBeGreaterThan(80_000);
+    expect((out.parts[0] as { text: string }).text.startsWith("word word")).toBe(true);
+    expect(windowHistory(messages).at(-1)!.id).toBe(long.id);
+  });
+  it("leaves a message inside the budget alone, and never touches the input", () => {
+    const short = text("user", "hello");
+    const input = [short];
+    const { messages, trimmed } = trimLongUserMessage(input, short.id, { maxChars: 96_000 });
+    expect(trimmed).toBe(false);
+    expect(messages).toEqual(input);
+    const big = text("user", "x".repeat(200_000));
+    trimLongUserMessage([big], big.id, { maxChars: 96_000 });
+    expect((big.parts[0] as { text: string }).text).toHaveLength(200_000);
+  });
+  it("keeps non-text parts and shortens the text parts only", () => {
+    const m = msg("user", [{ type: "file", mediaType: "image/png", url: "https://x.test/a.png" }, { type: "text", text: "y".repeat(150_000) }]);
+    const { messages } = trimLongUserMessage([m], m.id, { maxChars: 96_000 });
+    const parts = messages[0]!.parts as { type: string; url?: string; text?: string }[];
+    expect(parts[0]!.url).toBe("https://x.test/a.png");
+    expect(JSON.stringify(parts).length).toBeLessThanOrEqual(96_000);
   });
 });

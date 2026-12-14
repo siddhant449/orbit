@@ -1,10 +1,12 @@
+import { RETRYABLE, type Outcome } from "./outcome";
 import type { ActiveTask } from "./types";
 
 export type TurnOutcome = {
   requestMessageId: string;
   requestText: string;
   assistantText: string;
-  status: "finished" | "aborted" | "error";
+  /** How the turn ended; the ledger reads it instead of guessing from a trailing question mark. */
+  outcome: Outcome;
   toolResults: { toolName: string; ok: boolean }[];
   handoffs: ActiveTask["handoffs"];
   artifact: { id: string; title: string } | null;
@@ -45,15 +47,15 @@ export function nextActiveTask(prev: ActiveTask | null, turn: TurnOutcome, newId
 
   let status: ActiveTask["status"];
   let pendingQuestion: string | null = null;
-  if (turn.status !== "finished") {
+  if (RETRYABLE.has(turn.outcome)) {
     status = "failed";
-  } else if (turn.picker) {
+  } else if (turn.outcome === "picker" || turn.picker) {
     status = "active";
-    pendingQuestion = clip(turn.picker.question);
-  } else if (needsInput) {
+    pendingQuestion = turn.picker ? clip(turn.picker.question) : null;
+  } else if (turn.outcome === "questions" || needsInput) {
     status = "active";
     pendingQuestion = question;
-  } else if (question && !documentDone) {
+  } else if (turn.outcome === "reply" && question && !documentDone) {
     status = "active";
     pendingQuestion = question;
   } else {

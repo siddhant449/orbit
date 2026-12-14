@@ -374,6 +374,7 @@ export function ChatView({
               initialIds={initialIds}
               errorText={errorText}
               onRetry={canRetry ? () => void retry() : undefined}
+              onRetryReply={() => void retry()}
               notice={notice}
               followUps={hasPost ? <QuickLinkChips onPick={quickLink} disabled={busy} /> : undefined}
               onSwapTemplate={swapTemplate}

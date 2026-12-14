@@ -61,6 +61,8 @@ export type MessageMetadata = {
   quickLinkKey?: string;
   optionPick?: { pickerToolCallId: string; optionId: string };
   modelId?: string;
+  /** How the turn that wrote this assistant message ended (spec A2). */
+  outcome?: import("./outcome").Outcome;
 };
 
 export type ChatDataParts = {

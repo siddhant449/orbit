@@ -280,6 +280,40 @@ test("stop ends a live reply and keeps what was written", async ({ page }) => {
   await expect(page.getByText("Read more in")).toHaveCount(0);
 });
 
+// Spec A2/A3: every turn ends in a stored, visible outcome; Retry replaces the failed reply and never doubles the message.
+const NOTICE_INCOMPLETE = "I didn't manage to finish that. Try again, or tell me a bit more about what you want.";
+const NOTICE_TIMED_OUT = "That took too long, so I stopped. Your post is saved as far as it got. Try again.";
+
+test("an empty reply shows the notice and a Retry button, live and after reload; Retry leaves one user bubble", async ({ page }) => {
+  await signIn(page);
+  await startChat(page, "simulate-empty-reply");
+  await expect(page.getByText(NOTICE_INCOMPLETE)).toBeVisible({ timeout: 30_000 });
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(NOTICE_INCOMPLETE)).toBeVisible();
+  await expect(retry).toBeVisible();
+  // Retry re-sends the same message: the failed reply is replaced and there is still exactly one user bubble.
+  await retry.click();
+  await expect(page.getByText(NOTICE_INCOMPLETE)).toBeVisible({ timeout: 30_000 });
+  await expect(userNotes(page)).toHaveText(["You: simulate-empty-reply"]);
+  await expect(page.locator('[data-message="assistant"]')).toHaveCount(1);
+  await page.reload();
+  await expect(userNotes(page)).toHaveText(["You: simulate-empty-reply"]);
+  await expect(page.locator('[data-message="assistant"]')).toHaveCount(1);
+  await expect(page.getByText(NOTICE_INCOMPLETE)).toHaveCount(1);
+});
+
+test("a turn past its deadline shows the timed-out notice and a Retry button, live and after reload", async ({ page }) => {
+  await signIn(page);
+  await startChat(page, "simulate-timeout");
+  await expect(page.getByText(NOTICE_TIMED_OUT)).toBeVisible({ timeout: 40_000 });
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByText(NOTICE_TIMED_OUT)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+});
+
 // The mock writing specialist's post (packages/agent/src/mock.ts SCRIPTED_TITLE / SCRIPTED_DRAFT).
 const DRAFT_TITLE = "MVP versus POC";
 const DRAFT_LAST = "Build the POC in a week. Ship the MVP to ten real users. Then decide.";

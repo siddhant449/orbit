@@ -36,8 +36,8 @@ export type ChatSummary = { id: string; title: string; pinned: boolean; lastActi
 
 type MessageInput = { id: string; parts: unknown[]; metadata: unknown; context: unknown };
 
-/** A run lock older than this is treated as abandoned (the instance that held it died). */
-export const RUN_LOCK_STALE_MS = 6 * 60_000;
+/** A run lock older than this (the 285 s turn deadline plus 30 s) is treated as abandoned: the instance that held it died. */
+export const RUN_LOCK_STALE_MS = 315_000;
 const DEFAULT_TITLE = "New chat";
 
 function optionalJson(v: unknown) {
@@ -73,7 +73,7 @@ export async function getOrCreateChat(
 
 /**
  * Takes the chat's single-turn lock in one conditional UPDATE: it succeeds only when nobody holds the lock
- * or the holder started more than 6 minutes before `now`. Otherwise throws `chat_turn_active`.
+ * or the holder started more than 315 s (the 285 s turn deadline plus 30 s) before `now`. Otherwise throws `chat_turn_active`.
  */
 export async function claimRun(chatId: string, runId: string, requestMessageId: string, now = new Date()): Promise<void> {
   const staleBefore = new Date(now.getTime() - RUN_LOCK_STALE_MS);
@@ -193,26 +193,41 @@ export async function saveAssistantMessage(chatId: string, msg: MessageInput & {
 
 const toRole = (r: ChatRole): "user" | "assistant" => (r === "USER" ? "user" : "assistant");
 
-export async function listMessages(profileId: string, chatId: string): Promise<StoredMessage[]> {
-  await requireChat(profileId, chatId);
-  const rows = await prisma.message.findMany({ where: { chatId }, orderBy: { seq: "asc" } });
-  return rows.map((m) => ({
-    id: m.id,
-    role: toRole(m.role),
-    parts: Array.isArray(m.parts) ? (m.parts as unknown[]) : [],
-    metadata: m.metadata,
-    context: m.context,
-    createdAt: m.createdAt,
-  }));
+const isSuperseded = (context: unknown) => Boolean(context && typeof context === "object" && (context as { superseded?: unknown }).superseded === true);
+
+/** Marks an assistant reply as replaced by a retry. It stays in the database; reads skip it unless asked. */
+export async function supersedeReply(chatId: string, assistantMessageId: string): Promise<void> {
+  const row = await prisma.message.findFirst({ where: { id: assistantMessageId, chatId, role: "ASSISTANT" }, select: { context: true } });
+  if (!row) return;
+  const context = row.context && typeof row.context === "object" && !Array.isArray(row.context) ? (row.context as Record<string, unknown>) : {};
+  await prisma.message.updateMany({ where: { id: assistantMessageId, chatId, role: "ASSISTANT" }, data: { context: { ...context, superseded: true } as Prisma.InputJsonValue } });
 }
 
-/** The `context` of the chat's latest assistant message (it carries the active task), or null. */
+/** The chat's messages in order. Superseded replies are filtered out after the rows load (no column), unless `includeSuperseded`. */
+export async function listMessages(profileId: string, chatId: string, opts: { includeSuperseded?: boolean } = {}): Promise<StoredMessage[]> {
+  await requireChat(profileId, chatId);
+  const rows = await prisma.message.findMany({ where: { chatId }, orderBy: { seq: "asc" } });
+  return rows
+    .filter((m) => opts.includeSuperseded || !isSuperseded(m.context))
+    .map((m) => ({
+      id: m.id,
+      role: toRole(m.role),
+      parts: Array.isArray(m.parts) ? (m.parts as unknown[]) : [],
+      metadata: m.metadata,
+      context: m.context,
+      createdAt: m.createdAt,
+    }));
+}
+
+/** The `context` of the chat's latest assistant message that was not superseded (it carries the active task), or null. */
 export async function lastAssistantContext(chatId: string): Promise<Record<string, unknown> | null> {
-  const row = await prisma.message.findFirst({
+  const rows = await prisma.message.findMany({
     where: { chatId, role: "ASSISTANT" },
     orderBy: { seq: "desc" },
+    take: 10,
     select: { context: true },
   });
+  const row = rows.find((r) => !isSuperseded(r.context));
   const c = row?.context;
   return c && typeof c === "object" && !Array.isArray(c) ? (c as Record<string, unknown>) : null;
 }

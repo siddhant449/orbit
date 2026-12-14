@@ -233,6 +233,7 @@ export function PostChat({
                 initialIds={initialIds}
                 errorText={errorText}
                 onRetry={canRetry ? () => void retry() : undefined}
+                onRetryReply={() => void retry()}
                 notice={notice}
               />
             )}

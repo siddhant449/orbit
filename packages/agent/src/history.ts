@@ -81,3 +81,36 @@ export function windowHistory(messages: ChatUIMessage[], opts: Partial<WindowOpt
   }
   return fromFirstUser(window.slice(first));
 }
+
+/**
+ * A newest user message above the history budget is cut to it before it reaches the model (spec A8), instead of being
+ * sent whole. Only its text parts shrink, from the end; the caller tells the user that only the first part was read.
+ * Pure: the stored message is untouched.
+ */
+export function trimLongUserMessage(
+  messages: ChatUIMessage[],
+  id: string,
+  opts: { maxChars?: number } = {},
+): { messages: ChatUIMessage[]; trimmed: boolean } {
+  const maxChars = opts.maxChars ?? LIMITS.historyChars;
+  const at = messages.findIndex((m) => m.id === id && m.role === "user");
+  const message = messages[at];
+  if (!message || size(message) <= maxChars) return { messages, trimmed: false };
+
+  const overhead = JSON.stringify(message.parts.map((p) => (p.type === "text" ? { ...p, text: "" } : p))).length;
+  let budget = Math.max(1_000, maxChars - overhead);
+  let parts = message.parts;
+  // JSON escaping can make a cut longer than its characters, so shrink until the whole message fits.
+  for (let i = 0; i < 30; i++) {
+    let left = budget;
+    parts = message.parts.map((p) => {
+      if (p.type !== "text") return p;
+      const text = p.text.slice(0, left);
+      left -= text.length;
+      return { ...p, text };
+    });
+    if (JSON.stringify(parts).length <= maxChars || budget <= 1_000) break;
+    budget = Math.max(1_000, Math.floor(budget * 0.9));
+  }
+  return { messages: messages.map((m, i) => (i === at ? { ...m, parts } : m)), trimmed: true };
+}

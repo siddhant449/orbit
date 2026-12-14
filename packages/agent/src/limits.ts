@@ -30,8 +30,8 @@ export const LIMITS = {
   proposalChars: 3_000,
   /** Document and chat titles. */
   titleChars: 120,
-  /** A run lock older than this is stale. */
-  runLockTtlMs: 6 * 60_000,
+  /** A run lock older than this is stale: the 285 s turn deadline plus 30 s (spec A5). */
+  runLockTtlMs: 315_000,
   /** `maxOutputTokens` per orchestrator step. */
   maxOutputTokens: 4_000,
 } as const;

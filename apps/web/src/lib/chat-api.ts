@@ -64,7 +64,10 @@ export async function postChatHandler(request: Request): Promise<Response> {
   if (body.model != null && !isChatModel(body.model)) return badRequest("That model isn't available.");
   const saved = await getAiModelPref(ids.profileId);
   const model = body.model ?? (isChatModel(saved) ? saved : null);
-  return runChatTurn(getChatDeps(model), ids, body);
+  const deps = getChatDeps(model);
+  // Offline e2e only: a message with this marker runs against a 4 s deadline, so a timed-out turn can be seen quickly.
+  const marked = isMockMode() && body.message.parts.some((p) => p.type === "text" && p.text.includes("simulate-timeout"));
+  return runChatTurn(marked ? { ...deps, turnTimeoutMs: 4_000 } : deps, ids, body);
 }
 
 /** GET /api/chat/:id/stream: replay and tail the active run on this instance, or 204. */
@@ -107,7 +110,14 @@ export async function getChatMessagesHandler(_request: Request, { params }: Ctx)
   const fresh =
     chat.activeRunId && (!chat.activeRunStartedAt || Date.now() - chat.activeRunStartedAt.getTime() < RUN_LOCK_STALE_MS);
   return Response.json({
-    messages: messages.map((m) => ({ id: m.id, role: m.role, parts: m.parts, metadata: m.metadata ?? undefined })),
+    messages: messages.map((m) => ({
+      id: m.id,
+      role: m.role,
+      parts: m.parts,
+      metadata: m.metadata ?? undefined,
+      // How the turn ended, for an assistant reply (also inside its metadata, which the page's first load uses).
+      ...(m.role === "assistant" && typeof (m.context as { outcome?: unknown } | null)?.outcome === "string" ? { outcome: (m.context as { outcome: string }).outcome } : {}),
+    })),
     activeTurn: fresh ? { runId: chat.activeRunId, requestMessageId: chat.activeRequestMessageId } : null,
     document: doc ? { id: doc.id, title: doc.title, version: doc.version, text: doc.text } : null,
   });

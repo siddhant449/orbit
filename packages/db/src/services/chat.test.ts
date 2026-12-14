@@ -12,7 +12,9 @@ import {
   lastAssistantContext,
   listChats,
   listMessages,
+  RUN_LOCK_STALE_MS,
   releaseRun,
+  supersedeReply,
   renameChat,
   requestStop,
   saveAssistantMessage,
@@ -91,14 +93,14 @@ describe("run lock", () => {
     });
   });
 
-  it("lets a claim through when the lock is older than 6 minutes", async () => {
+  it("lets a claim through when the lock is older than the stale limit", async () => {
     const { c } = await setup();
     await claimRun(c, "run-1", "m1", new Date(Date.now() - 7 * 60_000));
     await expect(claimRun(c, "run-2", "m2")).resolves.toBeUndefined();
     expect((await prisma.chat.findUnique({ where: { id: c } }))?.activeRunId).toBe("run-2");
   });
 
-  it("keeps the lock when the lock is 5 minutes old", async () => {
+  it("keeps the lock when the lock is 5 minutes old (inside the 315 s limit)", async () => {
     const { c } = await setup();
     await claimRun(c, "run-1", "m1", new Date(Date.now() - 5 * 60_000));
     await expect(claimRun(c, "run-2", "m2")).rejects.toMatchObject({ code: "chat_turn_active" });
@@ -141,12 +143,14 @@ describe("run lock", () => {
     expect(r.filter((x) => x.status === "fulfilled")).toHaveLength(1);
   });
 
-  it("treats exactly 6 minutes as still active, and 6 minutes plus 1 ms as stale", async () => {
+  it("treats exactly 315 s (the turn deadline plus 30 s) as still active, and 315 s plus 1 ms as stale", async () => {
+    // Was 6 minutes: the lock now goes stale 30 s after the 285 s turn deadline (spec A5).
+    expect(RUN_LOCK_STALE_MS).toBe(315_000);
     const { c } = await setup();
     const t = new Date("2026-01-01T00:00:00Z");
     await claimRun(c, "run-1", "m1", t);
-    await expect(claimRun(c, "run-2", "m2", new Date(t.getTime() + 6 * 60_000))).rejects.toMatchObject({ code: "chat_turn_active" });
-    await expect(claimRun(c, "run-2", "m2", new Date(t.getTime() + 6 * 60_000 + 1))).resolves.toBeUndefined();
+    await expect(claimRun(c, "run-2", "m2", new Date(t.getTime() + 315_000))).rejects.toMatchObject({ code: "chat_turn_active" });
+    await expect(claimRun(c, "run-2", "m2", new Date(t.getTime() + 315_000 + 1))).resolves.toBeUndefined();
   });
 
   it("a new claim clears a leftover stop flag", async () => {
@@ -287,6 +291,41 @@ describe("messages", () => {
     await saveAssistantMessage(c, { ...msg(), runId: "r2", context: { activeTask: "two" } });
     await saveUserMessage(c, msg());
     expect(await lastAssistantContext(c)).toEqual({ activeTask: "two" });
+  });
+});
+
+describe("superseded replies", () => {
+  it("supersedeReply marks the reply inside its context and keeps the rest; listMessages hides it by default", async () => {
+    const { p, c } = await setup();
+    const user = msg();
+    await saveUserMessage(c, user);
+    const reply = msg();
+    await saveAssistantMessage(c, { ...reply, runId: "r1", context: { requestMessageId: user.id, outcome: "failed" } });
+    await supersedeReply(c, reply.id);
+    const visible = await listMessages(p, c);
+    expect(visible.map((m) => m.id)).toEqual([user.id]);
+    const all = await listMessages(p, c, { includeSuperseded: true });
+    expect(all.map((m) => m.id)).toEqual([user.id, reply.id]);
+    expect(all[1]!.context).toEqual({ requestMessageId: user.id, outcome: "failed", superseded: true });
+  });
+
+  it("supersedeReply never touches a user message or another chat's message", async () => {
+    const { p, c } = await setup();
+    const user = msg();
+    await saveUserMessage(c, user);
+    await supersedeReply(c, user.id);
+    await supersedeReply("not-this-chat", user.id);
+    expect((await listMessages(p, c)).map((m) => m.id)).toEqual([user.id]);
+    expect((await listMessages(p, c))[0]!.context).toEqual(user.context);
+  });
+
+  it("lastAssistantContext skips a superseded reply", async () => {
+    const { c } = await setup();
+    await saveAssistantMessage(c, { ...msg(), runId: "r1", context: { activeTask: "one" } });
+    const second = msg();
+    await saveAssistantMessage(c, { ...second, runId: "r2", context: { activeTask: "two" } });
+    await supersedeReply(c, second.id);
+    expect(await lastAssistantContext(c)).toEqual({ activeTask: "one" });
   });
 });
 

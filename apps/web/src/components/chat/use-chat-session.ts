@@ -12,8 +12,11 @@ import {
   hasReplyTo,
   loadOutcome,
   pollUntilIdle,
+  markStopped,
   recoveryMessage,
   restoresDraft,
+  retryRequest,
+  stopWithRetries,
   type LoadResult,
 } from "./chat-logic";
 import { HISTORY_KEY } from "./history-key";
@@ -313,20 +316,23 @@ export function useChatSession({
   const stop = useCallback(async () => {
     setNotice(null);
     const local = chatRef.current.stop();
+    // The partial reply reads as stopped at once (the stored copy says so once the server has saved it), so Retry shows.
+    chatRef.current.setMessages((ms) => markStopped(ms));
     let runId = turn.run();
     if (!runId) {
       const res = await loadMessages(chatId);
       runId = res.ok ? (res.chat.activeTurn?.runId ?? null) : null;
     }
     if (runId) {
-      const ok = await fetch("/api/chat/stop", {
-        method: "POST",
-        keepalive: true,
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chatId, runId }),
-      })
-        .then((r) => r.ok)
-        .catch(() => false);
+      // A failed stop request is tried twice more; the composer is usable either way.
+      const ok = await stopWithRetries(() =>
+        fetch("/api/chat/stop", {
+          method: "POST",
+          keepalive: true,
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ chatId, runId }),
+        }).then((r) => r.ok),
+      );
       if (!ok) setNotice({ text: STOP_FAILED });
       else if (recoveryRef.current && !recoveryRef.current.signal.aborted) {
         recoveryRef.current.abort();
@@ -340,18 +346,34 @@ export function useChatSession({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [chatId, turn]);
 
-  /** A user-initiated retry: always a new message id (the old one may already have its reply). */
+  /**
+   * A user-initiated retry. After a refusal or a lost request the message may never have been stored, so a new message
+   * replaces it. Otherwise (a failed, stopped, timed-out or empty reply) the same message id is sent again: the server
+   * replaces the old reply, and the chat keeps one user message.
+   */
   const retry = useCallback(async () => {
     const current = chatRef.current;
     const lastUser = [...current.messages].reverse().find((m) => m.role === "user");
     const text = textOf(lastUser);
-    if (!text) return;
-    // Refused, or lost on the network: that message may never have been stored, so a new one replaces it.
-    if (dropsOnRetry(lastErrorRef.current) && lastUser) {
+    if (!text || !lastUser) return;
+    if (dropsOnRetry(lastErrorRef.current)) {
       current.setMessages((ms) => ms.filter((m) => m.id !== lastUser.id));
+      current.clearError();
+      await send(text);
+      return;
     }
+    const req = retryRequest(current.messages);
+    if (!req) return;
+    lastErrorRef.current = null;
+    setNotice(null);
     current.clearError();
-    await send(text);
+    const ctx = docContext.current;
+    // Sending with the message's own id replaces it and drops everything after it, so the failed reply leaves the list
+    // at once; the message keeps its id, parts and metadata.
+    await current.sendMessage(
+      { role: "user", parts: req.message.parts, metadata: req.message.metadata, messageId: req.message.id } as never,
+      { body: { ...req.body, ...(ctx ? { documentContext: ctx } : {}) } },
+    );
   }, [send]);
 
   const err = chat.error;

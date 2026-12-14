@@ -9,7 +9,7 @@ const outcome = (over: Partial<TurnOutcome> = {}): TurnOutcome => ({
   requestMessageId: "m1",
   requestText: "Write a post about hiring slowly",
   assistantText: "Here is your draft.",
-  status: "finished",
+  outcome: "reply",
   toolResults: [],
   handoffs: [],
   artifact: null,
@@ -67,9 +67,8 @@ describe("nextActiveTask", () => {
     expect(t2.handoffs).toEqual([]);
   });
 
-  it("fails on abort", () => {
-    expect(next(null, outcome({ status: "aborted" })).status).toBe("failed");
-    expect(next(null, outcome({ status: "error" })).status).toBe("failed");
+  it("fails on every retryable outcome", () => {
+    for (const o of ["stopped", "failed", "timed-out", "incomplete"] as const) expect(next(null, outcome({ outcome: o })).status, o).toBe("failed");
   });
 
   it("stays active with a pending picker", () => {
@@ -83,6 +82,15 @@ describe("nextActiveTask", () => {
     expect(t.status).toBe("active");
     expect(t.pendingPicker).toEqual({ id: "call_p", question: "Which angle?" });
     expect(t.pendingQuestion).toBe("Which angle?");
+  });
+
+  it("sets the status from the outcome (spec A2)", () => {
+    expect(next(null, outcome({ outcome: "picker", picker: { id: "c", question: "Which?" }, assistantText: "" })).status).toBe("active");
+    expect(next(null, outcome({ outcome: "questions", assistantText: "A couple of details only you know, then I'll draft it." })).status).toBe("active");
+    expect(next(null, outcome({ outcome: "reply", assistantText: "Which one do you prefer?" })).status).toBe("active");
+    expect(next(null, outcome({ outcome: "reply", assistantText: "Here is the answer." })).status).toBe("completed");
+    expect(next(null, outcome({ outcome: "post-created", toolResults: [{ toolName: "createDocument", ok: true }], assistantText: "Done. Want a different hook?" })).status).toBe("completed");
+    expect(next(null, outcome({ outcome: "post-edited", toolResults: [{ toolName: "updateDocument", ok: true }], assistantText: "Done." })).status).toBe("completed");
   });
 
   it("caps recentDirections at 5 and completedActions at 10", () => {

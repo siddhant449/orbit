@@ -1,3 +1,4 @@
+import { RETRYABLE } from "@brandloop/agent/client";
 import { ChatRequestError, type ActiveTurn } from "./chat-fetch";
 
 /** Pure pieces of the chat session, kept out of React so they can be tested directly. */
@@ -120,4 +121,57 @@ export async function pollUntilIdle<M>({
     await sleep(recoveryDelay(attempt));
     if (signal?.aborted) return { status: "aborted" };
   }
+}
+
+type MetaMessage = { id: string; role: string; metadata?: unknown };
+
+/** The outcome the server stored on (or streamed for) an assistant message, or null. */
+export function outcomeOf(m: { metadata?: unknown }): string | null {
+  const o = (m.metadata as { outcome?: unknown } | undefined)?.outcome;
+  return typeof o === "string" ? o : null;
+}
+
+/** The conversation ends in an assistant reply whose outcome can be retried (failed, stopped, timed out, incomplete). */
+export function retryableTail(messages: MetaMessage[]): boolean {
+  const last = messages.at(-1);
+  if (last?.role !== "assistant") return false;
+  const outcome = outcomeOf(last);
+  return outcome !== null && (RETRYABLE as ReadonlySet<string>).has(outcome);
+}
+
+/**
+ * What a retry re-sends: the newest user message with its own id, text and metadata, plus the body fields that made it
+ * (an option pick or a quick link), The server treats the same id
+ * after a failed reply as a replacement, so no second message is stored.
+ */
+export function retryRequest<M extends MetaMessage & { parts: unknown[] }>(
+  messages: M[],
+): { message: M; body: Record<string, unknown> } | null {
+  const at = messages.findLastIndex((m) => m.role === "user");
+  if (at === -1) return null;
+  const message = messages[at]!;
+  const meta = (message.metadata ?? {}) as { optionPick?: unknown; quickLinkKey?: unknown };
+  const body: Record<string, unknown> = {};
+  if (meta.optionPick) Object.assign(body, { optionPick: meta.optionPick, uiAction: "option-pick" });
+  else if (typeof meta.quickLinkKey === "string") Object.assign(body, { quickLinkKey: meta.quickLinkKey, uiAction: "quick-link" });
+  return { message, body };
+}
+
+/** After a local Stop the newest assistant message reads as stopped (the stored copy says so once the server saves it). */
+export function markStopped<M extends MetaMessage>(messages: M[]): M[] {
+  const last = messages.at(-1);
+  if (!last || last.role !== "assistant" || outcomeOf(last) !== null) return messages;
+  return [...messages.slice(0, -1), { ...last, metadata: { ...((last.metadata as object | undefined) ?? {}), outcome: "stopped" } }];
+}
+
+/** Sends the stop request, retrying a failure twice (three attempts in all). True once one attempt lands. */
+export async function stopWithRetries(
+  post: () => Promise<boolean>,
+  { attempts = 3, sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)) }: { attempts?: number; sleep?: (ms: number) => Promise<void> } = {},
+): Promise<boolean> {
+  for (let i = 0; i < attempts; i++) {
+    if (i > 0) await sleep(400 * i);
+    if (await post().catch(() => false)) return true;
+  }
+  return false;
 }

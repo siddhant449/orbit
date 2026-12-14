@@ -4,6 +4,11 @@ import {
   dropsOnRetry,
   friendlyError,
   hasReplyTo,
+  markStopped,
+  outcomeOf,
+  retryRequest,
+  retryableTail,
+  stopWithRetries,
   pollUntilIdle,
   RECOVERY_CAP_MS,
   recoveryDelay,
@@ -181,5 +186,73 @@ describe("loadOutcome", () => {
     [502, null],
   ] as const)("maps HTTP %i", (status, terminal) => {
     expect(loadOutcome(status)).toEqual({ ok: false, terminal });
+  });
+});
+
+type M = { id: string; role: "user" | "assistant"; parts: { type: string; text?: string }[]; metadata?: Record<string, unknown> };
+const um = (id: string, text: string, metadata?: Record<string, unknown>): M => ({ id, role: "user", parts: [{ type: "text", text }], ...(metadata ? { metadata } : {}) });
+const am = (id: string, outcome?: string): M => ({ id, role: "assistant", parts: [{ type: "text", text: "reply" }], ...(outcome ? { metadata: { outcome } } : {}) });
+
+describe("outcome and retry (spec A2, A3)", () => {
+  it("reads the outcome from the message metadata", () => {
+    expect(outcomeOf(am("a", "incomplete"))).toBe("incomplete");
+    expect(outcomeOf(am("a"))).toBeNull();
+    expect(outcomeOf({ metadata: { outcome: 7 } })).toBeNull();
+  });
+
+  it("offers Retry only under the newest reply, and only for a retryable outcome", () => {
+    for (const o of ["failed", "stopped", "timed-out", "incomplete"]) expect(retryableTail([um("u", "hi"), am("a", o)])).toBe(true);
+    for (const o of ["reply", "picker", "questions", "post-created", "post-edited", "refused"]) expect(retryableTail([um("u", "hi"), am("a", o)])).toBe(false);
+    expect(retryableTail([um("u", "hi"), am("a", "failed"), um("u2", "next")])).toBe(false);
+    expect(retryableTail([um("u", "hi")])).toBe(false);
+    expect(retryableTail([])).toBe(false);
+  });
+
+  it("builds the retry from the newest user message: same id, same text", () => {
+    const req = retryRequest([um("u1", "first"), am("a1", "reply"), um("u2", "simulate-empty-reply"), am("a2", "incomplete")]);
+    expect(req!.message.id).toBe("u2");
+    expect(req!.message.parts).toEqual([{ type: "text", text: "simulate-empty-reply" }]);
+    expect(req!.body).toEqual({});
+  });
+
+  it("carries a quick link or an option pick back to the server with the same id", () => {
+    const pick = { pickerToolCallId: "c1", optionId: "a" };
+    expect(retryRequest([um("u", "Angle A", { optionPick: pick }), am("a", "failed")])!.body).toEqual({ optionPick: pick, uiAction: "option-pick" });
+    expect(retryRequest([um("u", "Review it", { quickLinkKey: "verify-post", hideInUI: true }), am("a", "failed")])!.body).toEqual({ quickLinkKey: "verify-post", uiAction: "quick-link" });
+  });
+
+  it("has nothing to retry without a user message", () => {
+    expect(retryRequest([am("a", "failed")])).toBeNull();
+  });
+
+  it("marks the newest assistant message stopped after a local Stop", () => {
+    const out = markStopped([um("u", "hi"), am("a")]);
+    expect(out[1]!.metadata).toEqual({ outcome: "stopped" });
+    expect(markStopped([um("u", "hi")])).toEqual([um("u", "hi")]);
+    // A finished reply keeps its own outcome.
+    expect(markStopped([um("u", "hi"), am("a", "reply")])[1]!.metadata).toEqual({ outcome: "reply" });
+  });
+});
+
+describe("stopWithRetries (spec A5)", () => {
+  const instant = async () => {};
+  it("is done on the first success", async () => {
+    let calls = 0;
+    expect(await stopWithRetries(async () => (calls++, true), { sleep: instant })).toBe(true);
+    expect(calls).toBe(1);
+  });
+  it("retries a failed stop twice (three attempts) and reports the failure", async () => {
+    let calls = 0;
+    expect(await stopWithRetries(async () => (calls++, false), { sleep: instant })).toBe(false);
+    expect(calls).toBe(3);
+  });
+  it("treats a throw as a failed attempt and stops retrying after a success", async () => {
+    let calls = 0;
+    const ok = await stopWithRetries(async () => {
+      if (++calls < 2) throw new Error("network");
+      return true;
+    }, { sleep: instant });
+    expect(ok).toBe(true);
+    expect(calls).toBe(2);
   });
 });

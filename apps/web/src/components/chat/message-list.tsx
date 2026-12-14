@@ -8,6 +8,7 @@ import { CheckIcon, CopyIcon } from "@brandloop/ui/icons";
 import { AssistantAvatar } from "./assistant-avatar";
 import { hasVisibleParts, MessageParts, replyText } from "./message-parts";
 import { messageKeys, waitingKey } from "./reply-keys";
+import { retryableTail } from "./chat-logic";
 import { SwapProvider, usedTemplates } from "@/components/templates/swap";
 
 type Status = "submitted" | "streaming" | "ready" | "error";
@@ -120,6 +121,7 @@ export function MessageList({
   initialIds,
   errorText,
   onRetry,
+  onRetryReply,
   notice,
   followUps,
   onSwapTemplate,
@@ -130,6 +132,8 @@ export function MessageList({
   errorText: string | null;
   /** Absent when the refused text went back to the composer. */
   onRetry?: () => void;
+  /** Retry under the newest reply when it ended `failed`, `stopped`, `timed-out` or `incomplete` (live and after a reload). */
+  onRetryReply?: () => void;
   /** Recovery ended without a reply to show, or Stop failed. */
   notice?: { text: string; reload?: boolean } | null;
   /** Follow-up chips under the newest finished reply (the post's quick links). */
@@ -191,6 +195,15 @@ export function MessageList({
               )
             }
           />
+        </li>
+      )}
+      {onRetryReply && !busy && !errorText && retryableTail(messages) && (
+        <li>
+          <div className="pl-10 sm:pl-11">
+            <Button variant="secondary" size="sm" onClick={onRetryReply}>
+              Retry
+            </Button>
+          </div>
         </li>
       )}
       {notice && !busy && (
