@@ -1,8 +1,11 @@
+import { notFound } from "next/navigation";
+import { featureFlags } from "@/lib/features";
 import { Upcoming } from "@/components/page";
 
 export const metadata = { title: "Community" };
 
 export default function Page() {
+  if (!featureFlags().community) notFound();
   return (
     <Upcoming
       title={"Community"}

@@ -1,8 +1,11 @@
+import { notFound } from "next/navigation";
+import { featureFlags } from "@/lib/features";
 import { LibraryEmpty } from "@/components/ideas/library-empty";
 
 export const metadata = { title: "Following" };
 
 export default function Page() {
+  if (!featureFlags().following) notFound();
   return (
     <LibraryEmpty
       title="Following"

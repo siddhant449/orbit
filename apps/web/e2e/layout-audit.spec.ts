@@ -47,10 +47,7 @@ const routes = (process.env.AUDIT_ROUTES?.split(",").filter((r) => r !== "none")
   "/ideas",
   "/activities",
   "/analytics",
-  "/engage",
   "/strategy",
-  "/inspiration",
-  "/following",
   "/templates",
   "/images",
   "/saves",
@@ -60,9 +57,6 @@ const routes = (process.env.AUDIT_ROUTES?.split(",").filter((r) => r !== "none")
   "/settings/integrations",
   "/settings/memories",
   "/settings/team",
-  "/settings/billing",
-  "/settings/community",
-  "/settings/help",
   "/design",
 ]).filter(Boolean);
 

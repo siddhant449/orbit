@@ -79,8 +79,6 @@ test("For you makes this week's ideas from the stored batch and links nothing to
 
 test("the library screens show honest empty states", async ({ page }) => {
   for (const [route, title] of [
-    ["/inspiration", "Swipe file"],
-    ["/following", "Following"],
     ["/saves", "All saves"],
   ] as const) {
     for (const colorScheme of ["dark", "light"] as const) {
@@ -88,24 +86,14 @@ test("the library screens show honest empty states", async ({ page }) => {
       await page.emulateMedia({ colorScheme });
       await page.goto(route);
       await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
-      if (route === "/saves") {
-        // Saves is a real screen now (spaces and saved items), no longer a "coming soon" placeholder.
-        await expect(page.getByText("Coming soon")).toHaveCount(0);
-        await expect(page.getByText(/Nothing saved yet|Nothing saved here yet|Everything you've saved/).first()).toBeVisible();
-      } else {
-        await expect(page.getByText("Coming soon")).toBeVisible();
-        await expect(page.getByRole("article")).toHaveCount(0);
-      }
+      // Saves is a real screen now (spaces and saved items), no longer a "coming soon" placeholder.
+      await expect(page.getByText("Coming soon")).toHaveCount(0);
+      await expect(page.getByText(/Nothing saved yet|Nothing saved here yet|Everything you've saved/).first()).toBeVisible();
       await axeCheck(page);
-      if (route === "/inspiration") await shot(page, `swipe-1440-${colorScheme}`);
     }
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: "dark" });
     await expectNoHorizontalScroll(page);
-    if (route === "/inspiration") await shot(page, "swipe-390-dark");
   }
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/inspiration");
-  await page.getByRole("link", { name: "Get this week's ideas" }).click();
-  await expect(page).toHaveURL(/\/ideas$/);
+  // Swipe file and Following are hidden until available; their routes answer 404 (routes.spec.ts).
 });

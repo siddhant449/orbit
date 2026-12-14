@@ -2,13 +2,15 @@
 
 import { IntentLink as Link } from "@/components/shell/intent-link";
 import { cn } from "@brandloop/ui";
-import { isActive, mobileTabs } from "@/lib/nav";
+import { isActive } from "@/lib/nav";
+import { useNav } from "./features-context";
 
 /**
  * Mobile tab bar (<768, system §9, p16): five 48x44 icon links named by `aria-label`; the current one fills
  * `accent-text` with a soft glow. Additive to the drawer, which keeps the full nav.
  */
 export function MobileTabbar({ pathname }: { pathname: string }) {
+  const { mobileTabs } = useNav();
   return (
     <nav
       aria-label="Primary"

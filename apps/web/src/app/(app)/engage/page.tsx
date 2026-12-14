@@ -1,3 +1,5 @@
+import { notFound } from "next/navigation";
+import { featureFlags } from "@/lib/features";
 import { EngageScreen, type EngageTab } from "@/components/engage/engage-screen";
 
 export const metadata = { title: "Engage" };
@@ -10,6 +12,7 @@ const TABS: EngageTab[] = ["queue", "leads", "lists"];
  * "Draft a reply" tool, which works today through chat. No sample people or posts (ruling A14).
  */
 export default async function EngagePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  if (!featureFlags().engage) notFound();
   const view = (await searchParams).view;
   const initialTab = TABS.find((t) => t === view) ?? "queue";
   return (

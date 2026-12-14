@@ -46,3 +46,30 @@ test("command palette opens with Ctrl+K and navigates", async ({ page }) => {
   await expect(page).toHaveURL(/\/templates$/);
   await expect(page.getByRole("navigation", { name: "Ideas" })).toBeVisible();
 });
+
+test("sidebar and command palette show no hidden surface", async ({ page }) => {
+  await page.goto("/sign-in");
+  await clerk.signIn({ page, emailAddress: email! });
+  await page.goto("/");
+  const main = page.getByRole("navigation", { name: "Main" });
+  await expect(main.getByRole("link", { name: "Posts" })).toBeVisible();
+  await expect(main.getByRole("link", { name: "Engage" })).toHaveCount(0);
+
+  await page.keyboard.press("Control+k");
+  const input = page.getByPlaceholder("Search pages and profiles…");
+  for (const term of ["engage", "billing", "swipe", "following", "community", "talk to us"]) {
+    await input.fill(term);
+    // The palette matches loosely, so assert on what it lists rather than on an empty result.
+    await expect(page.getByRole("option", { name: /engage|billing|swipe|following|community|talk to us/i })).toHaveCount(0);
+  }
+  await input.fill("posts");
+  await expect(page.getByRole("option", { name: "Posts" })).toBeVisible();
+  await page.keyboard.press("Escape");
+
+  await page.goto("/settings/integrations");
+  const settings = page.getByRole("navigation", { name: "Settings" });
+  await expect(settings.getByRole("link", { name: "Integrations" })).toBeVisible();
+  for (const name of ["Billing and subscription", "Community", "Talk to us"]) {
+    await expect(settings.getByRole("link", { name })).toHaveCount(0);
+  }
+});

@@ -20,8 +20,6 @@ const appRoutes = [
   "/activities",
   "/analytics",
   "/strategy",
-  "/inspiration",
-  "/following",
   "/templates",
   "/images",
   "/saves",
@@ -31,10 +29,9 @@ const appRoutes = [
   "/settings/integrations",
   "/settings/memories",
   "/settings/team",
-  "/settings/billing",
-  "/settings/community",
-  "/settings/help",
 ];
+// Hidden until their feature is available (src/lib/features.ts); every flag is off in e2e.
+const hiddenRoutes = ["/engage", "/inspiration", "/following", "/settings/billing", "/settings/community", "/settings/help"];
 const slug = (route: string) => (route === "/" ? "home" : route.replace(/^\//, "").replace(/\//g, "-"));
 
 test("every route: axe dark and light, 390 px, screenshots", async ({ page }) => {
@@ -65,6 +62,15 @@ test("every route: axe dark and light, 390 px, screenshots", async ({ page }) =>
       await expectNoHorizontalScroll(page);
       if (shots) await page.screenshot({ path: path.join(dir!, `routes-${slug(route)}-390-${theme}.png`), fullPage: true, animations: "disabled" });
     }
+  }
+});
+
+test("hidden routes answer 404", async ({ page }) => {
+  await page.goto("/sign-in");
+  await clerk.signIn({ page, emailAddress: email! });
+  for (const route of hiddenRoutes) {
+    const res = await page.goto(route);
+    expect(res?.status(), route).toBe(404);
   }
 });
 

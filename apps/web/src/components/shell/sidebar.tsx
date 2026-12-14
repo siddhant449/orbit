@@ -5,7 +5,8 @@ import { usePathname } from "next/navigation";
 import { SearchIcon, SidebarIcon } from "@brandloop/ui/icons";
 import { ThemeSwitch } from "@/components/theme/theme-switch";
 import { cn } from "@brandloop/ui";
-import { isActive, primaryNav, type Section } from "@/lib/nav";
+import { isActive, type Section } from "@/lib/nav";
+import { useNav } from "./features-context";
 import { SpacesNav } from "@/components/saves/spaces-nav";
 import { ChatHistory } from "@/components/chat/chat-history";
 import { Logo, LogoMark } from "./logo";
@@ -87,6 +88,7 @@ export function MainSidebar({
  */
 export function Rail({ onSearch, onExpand }: Handlers & { onExpand?: () => void }) {
   const pathname = usePathname();
+  const { primaryNav } = useNav();
   return (
     <div className="flex h-full w-[72px] shrink-0 flex-col items-center gap-2 pb-[18px] pt-[14px]">
       <Link href="/" aria-label="Orbit home" className="mb-2 grid size-10 place-items-center rounded-[12px]">
