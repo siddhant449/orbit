@@ -132,3 +132,18 @@ test("the endpoint lists the tools, creates a draft, and refuses without a token
   const read = await result(await rpc(page, "tools/call", { name: "read_post", arguments: { id: post.id } }, 6));
   expect(JSON.parse(read.result.content[0].text).versions).toHaveLength(2);
 });
+
+test("a connector write with flagged text is refused", async ({ page }) => {
+  const title = `E2E MCP flagged ${Date.now()}`;
+  const flagged = await result(await rpc(page, "tools/call", { name: "create_draft", arguments: { title, text: "moderation-test-flag" } }, 7));
+  expect(flagged.result.isError).toBe(true);
+  expect(flagged.result.content[0].text).toMatch(/not comfortable sharing/);
+
+  // Nothing was written: the title is not in Posts.
+  await page.goto("/posts?view=list");
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByText(title)).toHaveCount(0);
+
+  const ok = await result(await rpc(page, "tools/call", { name: "create_draft", arguments: { title: `${title} fine`, text: "An honest draft from a connected assistant." } }, 8));
+  expect(ok.result.isError).toBeFalsy();
+});

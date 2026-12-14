@@ -141,16 +141,20 @@ describe("own templates, likes and from-post", () => {
       text: async () => "",
     } as never;
     vi.stubEnv("OPENAI_API_KEY", "test-key");
+    const flaggedAi = { json: async (o: { schema: { parse: (v: unknown) => unknown } }) => o.schema.parse({ title: "moderation-test-flag", type: "POST", category: "lesson", skeleton: "I used to [x].", why: "w" }), text: async () => "" } as never;
+    const refused = await fromPostHandler(new Request("http://t/api/templates/from-post", { method: "POST", body: JSON.stringify({ documentId: doc.id }) }), { ai: flaggedAi, guard: async () => null, check: async () => ({ ok: false, kind: "moderation", message: "I wrote a reply I'm not comfortable sharing, so I've taken it back." }) });
+    expect(refused.status).toBe(422);
+    expect(((await refused.json()) as { suggestion?: unknown }).suggestion).toBeUndefined();
     const shared = createAiGuard(createUsageLimiter({ store: memoryStore(), failClosed: false }));
     const guard: typeof shared = (p, u, f) => shared(p, u, f, { limit: 1 }); // the real limit is 10; one keeps the test short
     const req = () => new Request("http://t/api/templates/from-post", { method: "POST", body: JSON.stringify({ documentId: doc.id }) });
-    const ok = await fromPostHandler(req(), { ai, guard });
+    const ok = await fromPostHandler(req(), { ai, guard, check: async () => ({ ok: true }) });
     expect(ok.status).toBe(200);
     expect(((await ok.json()) as { suggestion: { skeleton: string } }).suggestion.skeleton).toContain("[x]");
     expect(await prisma.template.count({ where: { profileId: a.profileId, system: false, title: "T" } })).toBe(0);
-    expect((await fromPostHandler(req(), { ai, guard })).status).toBe(429);
+    expect((await fromPostHandler(req(), { ai, guard, check: async () => ({ ok: true }) })).status).toBe(429);
     as(b);
-    expect((await fromPostHandler(req(), { ai, guard })).status).toBe(404);
+    expect((await fromPostHandler(req(), { ai, guard, check: async () => ({ ok: true }) })).status).toBe(404);
     vi.unstubAllEnvs();
   });
 });

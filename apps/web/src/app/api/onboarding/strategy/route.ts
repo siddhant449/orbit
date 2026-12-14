@@ -6,6 +6,7 @@ import { getAccount } from "@/lib/account";
 import { isMockMode } from "@/lib/chat-deps";
 import { guardAi } from "@/lib/ai-guard";
 import { AI_UNAVAILABLE_MESSAGE } from "@/lib/run-job";
+import { gateAi, GeneratedTextRefused } from "@/lib/safety";
 
 export const maxDuration = 120;
 
@@ -21,7 +22,7 @@ export async function POST() {
 
   const { answers } = await getOnboarding(currentProfile.id);
   try {
-    const ai = bindUsage(isMockMode() ? scriptedAi() : createAiClient(), { userId: user.id, profileId: currentProfile.id, feature: "onboarding" });
+    const ai = gateAi(bindUsage(isMockMode() ? scriptedAi() : createAiClient(), { userId: user.id, profileId: currentProfile.id, feature: "onboarding" }));
     const draft = await draftStrategy(ai, currentProfile.id, {
       goal: answers.goal ? ONBOARDING_GOALS[answers.goal.goal].label : undefined,
       goalNote: answers.goal?.note,
@@ -34,6 +35,7 @@ export async function POST() {
     if (answers.goal) draft.goal = ONBOARDING_GOALS[answers.goal.goal].strategyGoal;
     return NextResponse.json({ strategy: draft });
   } catch (err) {
+    if (err instanceof GeneratedTextRefused) return NextResponse.json({ error: err.message }, { status: 422 });
     // Provider outages were already logged once, by class, where the call failed.
     const down = aiErrorUserMessage(err);
     if (down) return NextResponse.json({ error: down }, { status: 503 });

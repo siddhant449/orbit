@@ -3,6 +3,7 @@ import { CONTENT_TYPES } from "@brandloop/ai/constants";
 import { scriptedAi } from "@brandloop/agent";
 import { createNotification, hasWeeklyBatch, isAiBlocked, prisma, saveIdeaBatch, type IdeaInput } from "@brandloop/db";
 import { isMockMode } from "@/lib/chat-deps";
+import { gateAi } from "@/lib/safety";
 import { ideaDraftPrompt } from "@/lib/ideas";
 import { assignIdeaSources, loadIdeasContext } from "@/lib/ideas-api";
 import { generateIdeas } from "@/lib/ideas-generate";
@@ -13,7 +14,7 @@ export type WeeklyResult = "created" | "exists" | "failed";
 
 /** The client the weekly batch runs on: the scripted one in mock mode, else OpenAI; every call lands on the usage ledger. */
 export function weeklyIdeasClient(profile: { id: string; teamId: string; ownerUserId: string }): AiClient {
-  return bindUsage(isMockMode() ? scriptedAi() : createAiClient(), { userId: profile.ownerUserId, teamId: profile.teamId, profileId: profile.id, feature: "ideas" });
+  return gateAi(bindUsage(isMockMode() ? scriptedAi() : createAiClient(), { userId: profile.ownerUserId, teamId: profile.teamId, profileId: profile.id, feature: "ideas" }));
 }
 
 /**

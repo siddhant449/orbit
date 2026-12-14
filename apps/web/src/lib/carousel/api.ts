@@ -1,6 +1,7 @@
 import { aiErrorUserMessage, AiUnavailableError, bindUsage, type AiClient } from "@brandloop/ai";
 import { readCappedJson } from "@/lib/chat-request";
 import { AI_UNAVAILABLE_MESSAGE } from "@/lib/run-job";
+import { gateAi, GeneratedTextRefused } from "@/lib/safety";
 import { generateSlides, GenerateRequestSchema, type VoiceGuide } from "./ai";
 
 export type Session = { signedIn: false } | { signedIn: true; profileId: string | null };
@@ -38,10 +39,11 @@ export function makeGenerateHandler(deps: GenerateDeps) {
     if (!parsed.success) return fail(400, parsed.error.issues[0]?.message ?? "That request isn't valid.");
     try {
       const voice = await deps.voice(session.profileId).catch(() => null);
-      const slides = await generateSlides(bindUsage(deps.ai(), { profileId: session.profileId, feature: "writing" }), parsed.data, voice, request.signal);
+      const slides = await generateSlides(gateAi(bindUsage(deps.ai(), { profileId: session.profileId, feature: "writing" })), parsed.data, voice, request.signal);
       return Response.json({ slides });
     } catch (err) {
       if (err instanceof AiUnavailableError) return fail(503, AI_UNAVAILABLE_MESSAGE);
+      if (err instanceof GeneratedTextRefused) return fail(422, err.message);
       const down = aiErrorUserMessage(err);
       if (down) return fail(503, down);
       console.error(`[carousel] generate failed: ${err instanceof Error ? err.message : String(err)}`);

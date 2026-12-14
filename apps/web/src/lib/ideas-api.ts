@@ -8,6 +8,7 @@ import { clampIdeaCount, weekOf, type IdeasBasis, type IdeasContext, type IdeasR
 import { generateIdeas, IdeasGenerationError } from "@/lib/ideas-generate";
 import { guardAi } from "@/lib/ai-guard";
 import { AI_UNAVAILABLE_MESSAGE } from "@/lib/run-job";
+import { gateAi, GeneratedTextRefused } from "@/lib/safety";
 
 const RECENT_DRAFTS = 6;
 export const IDEAS_BODY_MAX_BYTES = 2048;
@@ -72,7 +73,7 @@ const Body = z.object({
 /** Ideas keep a tighter rate than the shared 30 per 10 minutes: 6 generations per profile per 10 minutes. */
 export const IDEAS_RATE_LIMIT = 6;
 
-export type IdeasDeps = { ai?: AiClient; now?: () => Date; guard?: typeof guardAi };
+export type IdeasDeps = { ai?: AiClient; now?: () => Date; guard?: typeof guardAi; check?: Parameters<typeof gateAi>[1] };
 
 async function readBody(request: Request): Promise<{ ok: true; value: unknown } | { ok: false }> {
   const declared = Number(request.headers.get("content-length"));
@@ -108,7 +109,7 @@ export async function postIdeasHandler(request: Request, deps: IdeasDeps = {}): 
 
   try {
     // The real client throws AiUnavailableError on first use when no key is set; mock mode never needs one.
-    const ai = bindUsage(deps.ai ?? (isMockMode() ? scriptedAi() : createAiClient()), { userId: account.user?.id, profileId: profile.id, feature: "ideas" });
+    const ai = gateAi(bindUsage(deps.ai ?? (isMockMode() ? scriptedAi() : createAiClient()), { userId: account.user?.id, profileId: profile.id, feature: "ideas" }), deps.check);
     const ideas = await generateIdeas(ai, ctx, count, request.signal);
     const response: IdeasResponse = {
       weekOf: ctx.weekOf,
@@ -119,6 +120,7 @@ export async function postIdeasHandler(request: Request, deps: IdeasDeps = {}): 
     return Response.json(response);
   } catch (err) {
     if (err instanceof AiUnavailableError) return fail(503, AI_UNAVAILABLE_MESSAGE);
+    if (err instanceof GeneratedTextRefused) return fail(422, err.message);
     const down = aiErrorUserMessage(err instanceof IdeasGenerationError ? err.cause : err);
     if (down) return fail(503, down);
     if (err instanceof IdeasGenerationError) {

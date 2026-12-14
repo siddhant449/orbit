@@ -3,6 +3,7 @@ import { extractOwnStyle, MAX_EXPORT_BYTES, parseSharesExport, prepareOwnStyle, 
 import { getAccount } from "@/lib/account";
 import { guardAi } from "@/lib/ai-guard";
 import { startJob } from "@/lib/run-job";
+import { checkSource } from "@/lib/safety";
 
 /**
  * Learn the profile's own writing style. Accepts `{posts}` JSON (3-30 pasted posts) or a multipart LinkedIn export
@@ -33,6 +34,9 @@ export async function POST(request: Request) {
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 400 });
   }
+
+  // The pasted posts are source material for the style model: an instruction-like passage is replaced first.
+  posts = posts.map(checkSource);
 
   const unavailable = await guardAi(currentProfile.id, undefined, "style-extract");
   if (unavailable) return unavailable;

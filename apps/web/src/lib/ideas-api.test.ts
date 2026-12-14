@@ -179,12 +179,20 @@ describe("POST /api/ideas", () => {
     expect(res.status).toBe(413);
   });
 
+  it("refuses flagged ideas: a 422 with the refusal and no ideas", async () => {
+    const res = await postIdeasHandler(post({ count: 3 }), { guard: open, ai: fakeAi(), now: NOW, check: async () => ({ ok: false, kind: "moderation", message: "I wrote a reply I'm not comfortable sharing, so I've taken it back." }) });
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.error).toMatch(/not comfortable sharing/);
+    expect(body.ideas).toBeUndefined();
+  });
+
   it("throttles each profile", async () => {
     vi.stubEnv("OPENAI_API_KEY", "test-key");
     const guard = createAiGuard(createUsageLimiter({ store: memoryStore(), failClosed: false }));
     const ai = fakeAi();
-    for (let i = 0; i < 6; i++) expect((await postIdeasHandler(post(), { ai, guard })).status).toBe(200);
-    const res = await postIdeasHandler(post(), { ai, guard });
+    for (let i = 0; i < 6; i++) expect((await postIdeasHandler(post(), { ai, guard, check: async () => ({ ok: true }) })).status).toBe(200);
+    const res = await postIdeasHandler(post(), { ai, guard, check: async () => ({ ok: true }) });
     expect(res.status).toBe(429);
     expect(res.headers.get("retry-after")).toMatch(/^\d+$/);
     expect(ai.prompts).toHaveLength(6);

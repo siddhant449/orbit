@@ -1,6 +1,7 @@
 import { AiUnavailableError, type AiClient } from "@brandloop/ai";
 import { CATEGORIES } from "@brandloop/agent/client";
 import { z } from "zod";
+import { GeneratedTextRefused } from "@/lib/safety-error";
 
 /** A failure with a message that is safe to show; the cause stays in the server log. */
 export class TemplateFromPostError extends Error {
@@ -42,7 +43,7 @@ export async function suggestTemplateFromPost(ai: AiClient, postText: string, ab
   try {
     raw = await ai.json({ feature: "template-from-post", model: "extract", system: SYSTEM, prompt, schema: Wire, abortSignal });
   } catch (err) {
-    if (err instanceof AiUnavailableError) throw err;
+    if (err instanceof AiUnavailableError || err instanceof GeneratedTextRefused) throw err;
     throw new TemplateFromPostError("Orbit couldn't make a template from that post. Try again.", { cause: err });
   }
   const skeleton = raw.skeleton.trim();

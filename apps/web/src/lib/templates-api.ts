@@ -19,6 +19,7 @@ import { getAccount } from "@/lib/account";
 import { isMockMode } from "@/lib/chat-deps";
 import { guardAi } from "@/lib/ai-guard";
 import { AI_UNAVAILABLE_MESSAGE } from "@/lib/run-job";
+import { gateAi, GeneratedTextRefused } from "@/lib/safety";
 import { suggestTemplateFromPost, TemplateFromPostError } from "@/lib/templates/from-post";
 
 const int = (v: string | null, d: number, max: number) => Math.min(max, Math.max(0, Number.parseInt(v ?? "", 10) || d));
@@ -185,7 +186,7 @@ export async function setLikedHandler(id: string, liked: boolean): Promise<Respo
 
 /** Template-from-post keeps a tighter rate than the shared 30 per 10 minutes. */
 export const FROM_POST_RATE_LIMIT = 10;
-export type FromPostDeps = { ai?: AiClient; guard?: typeof guardAi };
+export type FromPostDeps = { ai?: AiClient; guard?: typeof guardAi; check?: Parameters<typeof gateAi>[1] };
 
 /** POST /api/templates/from-post `{documentId}`: one Luna call that suggests a template. Nothing is saved. */
 export async function fromPostHandler(request: Request, deps: FromPostDeps = {}): Promise<Response> {
@@ -199,10 +200,11 @@ export async function fromPostHandler(request: Request, deps: FromPostDeps = {})
   const denied = await (deps.guard ?? guardAi)(profile.id, account.user?.id, "template-from-post", { limit: FROM_POST_RATE_LIMIT });
   if (denied) return denied;
   try {
-    const ai = bindUsage(deps.ai ?? (isMockMode() ? scriptedAi() : createAiClient()), { userId: account.user?.id, profileId: profile.id, feature: "template-from-post" });
+    const ai = gateAi(bindUsage(deps.ai ?? (isMockMode() ? scriptedAi() : createAiClient()), { userId: account.user?.id, profileId: profile.id, feature: "template-from-post" }), deps.check);
     return Response.json({ suggestion: await suggestTemplateFromPost(ai, doc.text, request.signal) });
   } catch (err) {
     if (err instanceof AiUnavailableError) return fail(503, AI_UNAVAILABLE_MESSAGE);
+    if (err instanceof GeneratedTextRefused) return fail(422, err.message);
     const down = aiErrorUserMessage(err instanceof TemplateFromPostError ? err.cause : err);
     if (down) return fail(503, down);
     if (err instanceof TemplateFromPostError) {

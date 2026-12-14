@@ -1,4 +1,5 @@
 import { AiUnavailableError, AUDIENCE_LEVELS, CONTENT_TYPES, FORMATS, GOALS, type AiClient, type Strategy } from "@brandloop/ai";
+import { GeneratedTextRefused } from "@/lib/safety-error";
 import { dedupeIdeas, IdeasWireSchema, parseIdeas, type Idea, type IdeasContext } from "./ideas";
 
 /** A generation failure with a message that is safe to show; the cause stays in the server log. */
@@ -80,7 +81,7 @@ export async function generateIdeas(ai: AiClient, ctx: IdeasContext, count: numb
   try {
     raw = (await ai.json({ feature: "ideas", model: "generate", system, prompt, schema: IdeasWireSchema, abortSignal })).ideas;
   } catch (err) {
-    if (err instanceof AiUnavailableError) throw err;
+    if (err instanceof AiUnavailableError || err instanceof GeneratedTextRefused) throw err;
     throw new IdeasGenerationError("Orbit couldn't generate ideas this time. Try again.", { cause: err });
   }
   const ideas = dedupeIdeas(parseIdeas(raw), ctx.previous).slice(0, count);

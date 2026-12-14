@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AiClient } from "@brandloop/ai";
 
 vi.hoisted(() => {
@@ -76,6 +76,9 @@ describe("buildCarouselPrompt", () => {
 });
 
 describe("POST /api/carousel/generate", () => {
+  // The output gate runs offline here: moderation is the stand-in that flags only the literal marker.
+  beforeEach(() => void vi.stubEnv("AI_MOCK_MODEL", "1"));
+  afterEach(() => void vi.unstubAllEnvs());
   const signedIn = { session: async () => ({ signedIn: true as const, profileId: "p1" }) };
   const base = { ...signedIn, guard: async () => null, voice: async () => null };
 
@@ -120,6 +123,14 @@ describe("POST /api/carousel/generate", () => {
     expect(res.status).toBe(200);
     expect((await res.json()).slides).toEqual(slides);
     expect(ai.calls[0]!.prompt).toContain("minimum viable product");
+  });
+
+  it("refuses flagged slides: nothing is returned and the message says so", async () => {
+    const res = await makeGenerateHandler({ ...base, ai: () => fakeAi({ slides: [{ title: "moderation-test-flag", body: "" }, ...slides.slice(1)] }) })(post({ source: SOURCE }));
+    expect(res.status).toBe(422);
+    const body = await res.json();
+    expect(body.error).toMatch(/not comfortable sharing/);
+    expect(body.slides).toBeUndefined();
   });
 
   it("retries once when the slides only break the length limits", async () => {

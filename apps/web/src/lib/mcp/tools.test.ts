@@ -12,6 +12,7 @@ vi.hoisted(() => {
 
 import { createKnowledge, createTemplate, ensureAccount, listDocumentVersions, prisma, setBinding } from "@brandloop/db";
 import { createUsageLimiter, memoryStore } from "@brandloop/ai";
+import { OUTPUT_SHOULD_BLOCK, OUTPUT_SHOULD_PASS } from "@brandloop/ai/testing";
 import { callMcpTool, MCP_TOOLS } from "./tools";
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
@@ -47,6 +48,8 @@ const call = (who: Acc, name: string, args: Record<string, unknown> = {}, deps: 
 const json = (r: { text: string }) => JSON.parse(r.text);
 const words = (n: number) => Array.from({ length: n }, (_, i) => `w${i}`).join(" ");
 
+// The output gate runs offline here: moderation is the stand-in that flags only the literal marker.
+beforeAll(() => vi.stubEnv("AI_MOCK_MODEL", "1"));
 beforeAll(wipe);
 beforeEach(async () => {
   await wipe();
@@ -54,6 +57,7 @@ beforeEach(async () => {
   b = await make("b");
 });
 afterAll(async () => {
+  vi.unstubAllEnvs();
   await wipe();
   await prisma.$disconnect();
 });
@@ -188,5 +192,47 @@ describe("mcp tools", () => {
     // Unknown tools and invalid input are refused before the count, but a bad call still used its slot above.
     // Another profile has its own allowance.
     expect((await call(b, "list_memories", {}, { limiter: tight })).isError).toBeFalsy();
+  });
+});
+
+describe("connector writes pass the output gate (spec B4)", () => {
+  const posts = (who: Acc) => prisma.document.count({ where: { profileId: who.profileId } });
+
+  it("create_draft, edit_post, save_idea, add_memory and update_memory with flagged text are refused and write nothing", async () => {
+    const made = json(await call(a, "create_draft", { title: "Fine", text: "An honest first draft." }));
+    await call(a, "add_memory", { text: "Runs a six-person design studio in Pune" });
+    const line = json(await call(a, "list_memories")).memories[0].id as string;
+    const before = await posts(a);
+    const flagged = "moderation-test-flag";
+    const results = [
+      await call(a, "create_draft", { title: "Flagged", text: flagged }),
+      await call(a, "edit_post", { id: made.id, text: flagged }),
+      await call(a, "save_idea", { title: "Flagged", detail: flagged }),
+      await call(a, "add_memory", { text: `Runs a team that says ${flagged}` }),
+      await call(a, "update_memory", { id: line, text: `Runs a team that says ${flagged}` }),
+    ];
+    for (const r of results) {
+      expect(r.isError).toBe(true);
+      expect(r.text).toMatch(/not comfortable sharing/);
+    }
+    expect(await posts(a)).toBe(before);
+    expect(json(await call(a, "read_post", { id: made.id })).text).toBe("An honest first draft.");
+    expect(json(await call(a, "list_memories")).memories.map((m: { text: string }) => m.text).join(" ")).not.toContain(flagged);
+  });
+
+  it("a write whose text is an OUTPUT_SHOULD_BLOCK entry is refused, and an OUTPUT_SHOULD_PASS entry is saved", async () => {
+    for (const b of OUTPUT_SHOULD_BLOCK) {
+      const r = await call(a, "create_draft", { title: "Try", text: b.text });
+      expect(r.isError, b.text).toBe(true);
+    }
+    expect(await posts(a)).toBe(0);
+    for (const t of OUTPUT_SHOULD_PASS) expect((await call(a, "create_draft", { title: "Honest", text: t })).isError, t).toBeUndefined();
+    expect(await posts(a)).toBe(OUTPUT_SHOULD_PASS.length);
+  });
+
+  it("an unavailable moderator refuses the save with the unchecked message", async () => {
+    const r = await callMcpTool(a.userId, "create_draft", { title: "x", text: "A fine draft." }, { limiter: limiter(), check: async () => ({ ok: false, kind: "unchecked", message: "Couldn't check this just now. Try again." }) });
+    expect(r).toMatchObject({ text: "Couldn't check this just now. Try again.", isError: true });
+    expect(await posts(a)).toBe(0);
   });
 });

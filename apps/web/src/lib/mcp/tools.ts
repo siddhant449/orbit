@@ -31,7 +31,8 @@ import {
 } from "@brandloop/agent";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
-import { createUsageLimiter, defaultCounterStore, type UsageLimiter } from "@brandloop/ai";
+import { createUsageLimiter, defaultCounterStore, type Screen, type UsageLimiter } from "@brandloop/ai";
+import { checkGenerated } from "@/lib/safety";
 
 export const MCP_LIMIT = 60;
 export const MCP_WINDOW_SEC = 10 * 60;
@@ -42,7 +43,7 @@ export const NO_PROFILE_MESSAGE = "Choose which profile AI assistants act as in 
 const globalLimiter = globalThis as unknown as { __mcpToolLimiter?: UsageLimiter };
 const defaultLimiter = () => (globalLimiter.__mcpToolLimiter ??= createUsageLimiter({ store: defaultCounterStore() }));
 
-export type McpToolDeps = { limiter?: UsageLimiter };
+export type McpToolDeps = { limiter?: UsageLimiter; /** The output gate; defaults to the app's (rules, then moderation). */ check?: (text: string) => Promise<Screen> };
 export type McpToolResult = { text: string; isError?: boolean };
 
 type Run<S extends z.ZodType> = (profileId: string, input: z.infer<S>) => Promise<McpToolResult | unknown>;
@@ -52,6 +53,8 @@ export type McpToolDef<S extends z.ZodType = z.ZodType> = {
   description: string;
   schema: S;
   readOnly: boolean;
+  /** The text this tool would save, for the output gate. Absent on read tools. */
+  gateText?: (input: z.infer<S>) => string;
   run: Run<S>;
 };
 
@@ -196,6 +199,7 @@ export const MCP_TOOLS: McpToolDef[] = [
     description: "Save a new draft post in the user's Posts. It is never published; the user reviews and posts it themselves.",
     schema: z.object({ title: z.string().trim().min(1).max(120), text: z.string().min(1).max(5000) }),
     readOnly: false,
+    gateText: (i) => `${i.title}\n\n${i.text}`,
     run: async (profileId, { title, text }) => {
       const doc = await createAssistantDocument(profileId, { title, text });
       return { id: doc.id, title: doc.title, version: doc.currentVersion, message: "Draft saved in the user's Posts." };
@@ -207,6 +211,7 @@ export const MCP_TOOLS: McpToolDef[] = [
     description: "Change a post's text. This saves a new version; the previous version stays and the user can restore it.",
     schema: z.object({ id: z.string().trim().min(1).max(100), text: z.string().min(1).max(5000), note: z.string().trim().max(200).optional() }),
     readOnly: false,
+    gateText: (i) => i.text,
     run: async (profileId, { id, text, note }) => {
       const doc = await getDocument(profileId, id);
       if (!doc) return NOT_FOUND("post");
@@ -226,6 +231,7 @@ export const MCP_TOOLS: McpToolDef[] = [
     description: "Save a post idea to the user's saved items.",
     schema: z.object({ title: z.string().trim().min(1).max(120), detail: z.string().trim().min(1).max(1000) }),
     readOnly: false,
+    gateText: (i) => `${i.title}\n\n${i.detail}`,
     run: async (profileId, { title, detail }) => {
       try {
         const item = await saveItem(profileId, { kind: "IDEA", snapshot: { title, text: detail } });
@@ -243,6 +249,7 @@ export const MCP_TOOLS: McpToolDef[] = [
       "Remember one lasting fact the user told you about themselves, in the third person (for example \"Runs a six-person design studio\"). Orbit refuses requests, questions and passing remarks.",
     schema: z.object({ text: z.string().trim().min(1).max(1000), category: z.enum(MEMORY_CATEGORIES.filter((c) => c !== "topic") as [string, ...string[]]).optional() }),
     readOnly: false,
+    gateText: (i) => i.text,
     run: async (profileId, { text, category }) => {
       // The fact is the only words there are to judge, so the guard reads it as the user's own statement.
       const result = await saveMemoryFacts(profileId, { category: (category ?? "about") as "about", topic: null, facts: [text] }, text);
@@ -255,6 +262,7 @@ export const MCP_TOOLS: McpToolDef[] = [
     description: "Replace one remembered line, by the id list_memories gave. Goes through the same checks as add_memory.",
     schema: z.object({ id: z.string().trim().min(1).max(120), text: z.string().trim().min(1).max(1000) }),
     readOnly: false,
+    gateText: (i) => i.text,
     run: async (profileId, { id, text }) => {
       const m = MEMORY_ID.exec(id);
       if (!m) return fail("That isn't a memory id. Use an id from list_memories.");
@@ -295,6 +303,11 @@ export async function callMcpTool(userId: string, name: string, args: unknown, d
   if (!gate.ok) return fail(RATE_LIMITED_MESSAGE);
   const parsed = tool.schema.safeParse(args ?? {});
   if (!parsed.success) return fail(`Invalid input: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}`);
+  // Text an assistant asks Orbit to save passes the same output gate as anything Orbit writes itself.
+  if (tool.gateText) {
+    const verdict = await (deps.check ?? checkGenerated)(tool.gateText(parsed.data));
+    if (!verdict.ok) return fail(verdict.message);
+  }
   const out = await tool.run(binding.profileId, parsed.data);
   return isResult(out) ? { text: out.text, ...(out.isError ? { isError: true } : {}) } : { text: JSON.stringify(out, null, 2) };
 }
