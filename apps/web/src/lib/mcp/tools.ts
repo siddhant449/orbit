@@ -32,7 +32,7 @@ import {
 import type { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { createUsageLimiter, defaultCounterStore, type Screen, type UsageLimiter } from "@brandloop/ai";
-import { checkGenerated } from "@/lib/safety";
+import { checkGenerated, checkSource } from "@/lib/safety";
 
 export const MCP_LIMIT = 60;
 export const MCP_WINDOW_SEC = 10 * 60;
@@ -107,7 +107,8 @@ export const MCP_TOOLS: McpToolDef[] = [
     description: "Search the user's knowledge base (notes, documents, links) for passages that match the query.",
     schema: z.object({ query: z.string().trim().min(1).max(300) }),
     readOnly: true,
-    run: async (profileId, { query }) => plain(await searchKBText(profileId, null, query, 5)),
+    // Knowledge text comes from uploads and fetched pages: instruction-like passages (in a body or a title) become the marker before an assistant reads them.
+    run: async (profileId, { query }) => plain(checkSource(await searchKBText(profileId, null, query, 5, checkSource))),
   }),
   def({
     name: "read_knowledge",
@@ -116,8 +117,8 @@ export const MCP_TOOLS: McpToolDef[] = [
     schema: z.object({ id: z.string().trim().min(1).max(100) }),
     readOnly: true,
     run: async (profileId, { id }) => {
-      const text = await readKBText(profileId, id);
-      return text.startsWith("Failed:") ? fail(text) : plain(text);
+      const text = await readKBText(profileId, id, checkSource);
+      return text.startsWith("Failed:") ? fail(text) : plain(checkSource(text));
     },
   }),
   def({
