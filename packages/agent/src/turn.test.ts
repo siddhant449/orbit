@@ -629,10 +629,9 @@ describe("runChatTurn safety", () => {
     const json = await res.json();
     expect(json.code).toBe("rate_limited");
     expect(json.cause).toMatch(/2 minutes/);
-    // The chat row exists (it is made before the lock is taken, so the limits are charged only for a turn that will run);
-    // no message is stored and the lock is free.
-    expect(await listMessages(p, chatId)).toHaveLength(0);
-    expect((await getChat(p, chatId))!.activeRunId).toBeNull();
+    // The chat row is made before the lock is taken (so the limits are charged only for a turn that will run), and removed
+    // again when this request created it: a refused first message leaves no empty chat behind (and so no message).
+    expect(await getChat(p, chatId)).toBeNull();
   });
 
   it("a paused account is refused with the polite message before anything is stored or any model is called", async () => {
@@ -782,8 +781,8 @@ describe("one cost counter and the budget check", () => {
     const res = await runChatTurn(deps(scriptedModel([{ text: "x" }]), { safety: safe({ check: async () => ({ ok: false, kind: "daily", retryAfterSec: 3600 }) }) }), caller, body("hi"));
     expect(res.status).toBe(429);
     expect(await res.json()).toMatchObject({ code: "daily_limit" });
-    expect(await listMessages(p, chatId)).toHaveLength(0);
-    expect((await getChat(p, chatId))!.activeRunId).toBeNull();
+    // Refused before anything was stored: the chat this request created is removed again.
+    expect(await getChat(p, chatId)).toBeNull();
   });
 
   it("a database error while checking the pause answers 503 with the unavailable sentence, not a 500", async () => {

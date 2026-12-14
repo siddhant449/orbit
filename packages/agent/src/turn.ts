@@ -2,6 +2,7 @@ import { AI_PAUSED_MESSAGE, LIMITS_UNAVAILABLE_MESSAGE, aiErrorUserMessage, isAi
 import {
   ChatError,
   claimRun,
+  discardEmptyChat,
   getChatDocument,
   getOrCreateChat,
   isStopRequested,
@@ -414,12 +415,16 @@ export async function runChatTurn(
   }
 
   let defaultTitle: boolean;
+  // Set when this request made the chat: a refusal before any message is stored must not leave it behind, empty, in the sidebar.
+  let createdHere = false;
   try {
-    const { chat } = await getOrCreateChat(profileId, userId, chatId);
+    const { chat, created } = await getOrCreateChat(profileId, userId, chatId);
+    createdHere = created;
     defaultTitle = chat.title === DEFAULT_TITLE;
     // The lock's clock is the server's, not the injectable turn clock.
     await claimRun(chatId, runId, requestMessageId);
   } catch (err) {
+    if (createdHere) await discardEmptyChat(profileId, chatId).catch((e) => log("removing the empty chat", e));
     if (err instanceof ChatError) return chatErrorResponse(err);
     throw err;
   }
@@ -474,6 +479,7 @@ export async function runChatTurn(
   } catch (err) {
     deps.registry.finish(chatId, runId);
     await releaseRun(chatId, runId).catch((e) => log("release after failed setup", e));
+    if (createdHere) await discardEmptyChat(profileId, chatId).catch((e) => log("removing the empty chat", e));
     if (err instanceof ChatError) return chatErrorResponse(err);
     if (err instanceof TurnComplete) return chatError("chat_turn_complete", err.message, 409, { activeTurn: null });
     if (err instanceof TurnDenied) return err.response;

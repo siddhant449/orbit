@@ -281,6 +281,16 @@ export async function deleteChat(profileId: string, chatId: string): Promise<voi
   await updateOwned(profileId, chatId, { deletedAt: new Date() });
 }
 
+/**
+ * Removes a chat this request just created when its turn was refused before anything was stored. Only an empty chat
+ * that nobody holds the lock on goes (no messages, no post; a concurrent request for the same new chat may be about to
+ * store its first one), and for good: a soft-deleted row would answer "not found" when the client sends again
+ * with the same chat id.
+ */
+export async function discardEmptyChat(profileId: string, chatId: string): Promise<void> {
+  await prisma.chat.deleteMany({ where: { id: chatId, profileId, documentId: null, activeRunId: null, messages: { none: {} } } });
+}
+
 /** Sets the auto-generated title, only while the chat still has the default one. */
 export async function setTitleIfDefault(chatId: string, title: string): Promise<void> {
   const t = title.trim().slice(0, 120);

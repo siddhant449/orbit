@@ -104,6 +104,15 @@ describe("retry replaces the failed reply (spec A3)", () => {
     const res = await runChatTurn(h.deps(scriptedModel([{ text: "x" }]), { safety: { moderate: async () => ({ flagged: false, categories: [] }), check } }), h.caller, h.body("Hi"));
     expect(res.status).toBe(429);
     expect(await prisma.message.count({ where: { chatId: h.chatId } })).toBe(0);
+    // The chat this request created is removed again: a refused first message leaves no empty chat behind.
+    expect(await prisma.chat.findUnique({ where: { id: h.chatId } })).toBeNull();
+  });
+
+  it("a limit denial on an existing chat releases the lock and keeps the chat", async () => {
+    await seed({ outcome: "failed" });
+    const check = vi.fn(async () => ({ ok: false as const, kind: "rate" as const, retryAfterSec: 30 }));
+    const res = await retry(scriptedModel([{ text: "x" }]), { safety: { moderate: async () => ({ flagged: false, categories: [] }), check } });
+    expect(res.status).toBe(429);
     expect((await prisma.chat.findUnique({ where: { id: h.chatId } }))!.activeRunId).toBeNull();
   });
 
