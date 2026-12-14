@@ -92,7 +92,7 @@ export async function analyzePostRun(ctx: TurnContext, input: { postContent: str
       writingStyleId: ctx.selections.writingStyleId,
       embedder: ctx.embedder,
     });
-    const lintCtx = { postType: null, groundingText: provenanceText(grounding, ""), researchDates: null, personalDetails: "allowed" as const };
+    const lintCtx = { postType: null, groundingText: provenanceText(grounding, []), researchDates: null, personalDetails: "allowed" as const };
     const { violations } = lintPost(text, grounding.rules, lintCtx);
     const checks = mergeChecks(runDeterministicChecks(text, { bannedWords: bannedWordsFromRules(grounding.writingRules) }), runWritingChecks(text, grounding.rules, lintCtx));
 

@@ -133,6 +133,7 @@ describe("pinned template", () => {
     const needy = (await listTemplates({ type: "POST", limit: 2_000 })).items.find((t) => t.needs.length === 1 && t.needs[0] === "number")!;
     const ai = fakeAi(model());
     ctx.ai = ai;
+    ctx.userTexts = ["Churn fell by 37% in 90 days."];
     await write("call_w", { templateSlug: needy.slug, request: `${REQUEST} Churn fell by 37% in 90 days.` });
     expect(ai.calls[0]!.prompt).not.toMatch(/needs a number or metric/);
   });

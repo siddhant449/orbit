@@ -5,6 +5,7 @@ export { getModel, getModelById, getEmbeddingModel, resolveEmbeddingModel, webSe
 export * from "./embed";
 export * from "./usage-limits";
 export * from "./moderation";
+export * from "./safety";
 export * from "./models";
 export * from "./style";
 export * from "./usage";

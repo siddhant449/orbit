@@ -204,7 +204,7 @@ function route(opts: CallOptions): ScriptStep {
     if (last.toolName === "createDocument" && /\[e2e:research-fails\]/.test(text)) {
       return { text: "Here's your draft. Live sources were unavailable, so I avoided specific news." };
     }
-    if (last.toolName === "delegateWriting" && (/\[e2e:needs-facts\]/.test(text) || /ask me one or two short questions first/i.test(text))) {
+    if (last.toolName === "delegateWriting" && (/\[e2e:needs-facts\]/.test(text) || /invented quote test/.test(text) || /ask me one or two short questions first/i.test(text))) {
       return { text: QUESTIONS_LINE };
     }
     if (last.toolName === "delegateWriting") {
@@ -218,6 +218,10 @@ function route(opts: CallOptions): ScriptStep {
   }
   if (/ask me one or two short questions first/i.test(text) && has.has("delegateWriting")) {
     return call("delegateWriting", { request: `[e2e:needs-facts] Write a short LinkedIn post for the user. Their request: ${text.slice(0, 1_000)}`, specialty: "post", personalDetails: "allowed", overrides: null, chosenHook: null, templateSlug: null });
+  }
+  // Claims reviewer e2e: the scripted writer invents a quote, so the draft must not be saved.
+  if (/invented quote test/.test(text) && has.has("delegateWriting")) {
+    return call("delegateWriting", { request: `invented quote test: Write a short LinkedIn post for the user. Their request: ${text.slice(0, 1_000)}`, specialty: "post", personalDetails: "allowed", overrides: null, chosenHook: null, templateSlug: null });
   }
   const angle = systemText(opts.prompt).includes("<picked_angle>\nQuestion asked:");
   const openLine = openDocumentFirstLine(opts.prompt);
@@ -567,7 +571,27 @@ export const EMOJI_REPAIRED_BLOCKS: WriterBlock[] = [
   { kind: "prose", lines: ["The wider one is about real demand and paying users."] },
   { kind: "close", lines: ["Pick the harder question first."] },
 ];
+export const INVENTED_QUOTE = '"Orbit doubled our pipeline," said Dana Reyes.';
+const QUOTE_BLOCKS: WriterBlock[] = [
+  { kind: "hook", lines: ["We launched something we are proud of."] },
+  { kind: "prose", lines: [INVENTED_QUOTE] },
+  { kind: "close", lines: ["More soon."] },
+];
 const ROUTES: { match: RegExp; output: unknown }[] = [
+  // The claims reviewer's repair call carries the same request; the scripted repair keeps the invented quote, so the draft is never saved.
+  { match: /invented quote test[\s\S]*<problems>/, output: { blocks: QUOTE_BLOCKS } },
+  {
+    match: /invented quote test/,
+    output: {
+      summary: "A short launch post.",
+      findings: [],
+      recommendation: "Create the post.",
+      missingInput: [],
+      confidence: "medium",
+      parentAction: "create-document",
+      payload: { readiness: "ready", title: "Our launch", postType: "story", blocks: QUOTE_BLOCKS, facts: [], missingFacts: [], suggestions: [], clarifyingQuestion: null },
+    },
+  },
   {
     // The onboarding strategy draft (db `draftStrategy`): a fixed, valid strategy so offline runs spend no tokens.
     match: /Return the goal and why, positioning and why, a tagline/,
@@ -695,6 +719,11 @@ export function scriptedAi(): AiClient {
       return "Mock chat";
     },
     async json({ schema, prompt }) {
+      // The claims reviewer (specialists/claims.ts): a quote attributed to Dana Reyes is never supported; everything else is.
+      if (/^<material>\n/.test(prompt) && /\n<post>\n/.test(prompt)) {
+        const quoted = /said Dana Reyes/.test(prompt.slice(prompt.indexOf("<post>")));
+        return schema.parse({ claims: quoted ? [{ text: INVENTED_QUOTE, kind: "quote", supported: false }] : [] });
+      }
       // Edit-learning (writing/learn-edits.ts): keep the current rules and add one fixed habit, so offline runs make a version.
       const current = /<current_rules>\n([\s\S]*?)\n<\/current_rules>/.exec(prompt)?.[1];
       if (current) {

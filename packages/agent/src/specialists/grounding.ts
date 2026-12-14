@@ -1,5 +1,6 @@
 import { StyleProfileSchema, type Embedder, type StyleProfile } from "@brandloop/ai";
 import { getSelectedVoice, hybridSearch, listCorpusPosts, listMemory, prisma } from "@brandloop/db";
+import { claimsMaterial } from "./claims";
 import { defuseTags, oneLine } from "../data";
 import { pickExamplePosts } from "../writing/examples";
 import { renderExamplesBlock, renderStyleBlock, STYLE_BUDGET } from "../writing/inject";
@@ -203,9 +204,9 @@ export function renderGrounding(g: Grounding): string {
 }
 
 /**
- * The text a number in the post may be found in: the user's own material and the request, never the style block (its
- * example posts carry numbers that are not the user's).
+ * The text a number in the post may be found in: the user's own material, never the orchestrator's brief or the style
+ * block (its example posts carry numbers that are not the user's).
  */
-export function provenanceText(g: Grounding, request: string): string {
-  return [request, g.writingRules, g.identity, g.strategy, ...g.knowledge.map((k) => k.text), g.research ?? ""].join("\n");
+export function provenanceText(g: Grounding, userTexts: string[]): string {
+  return claimsMaterial(g, userTexts);
 }

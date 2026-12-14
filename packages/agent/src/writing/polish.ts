@@ -143,6 +143,53 @@ type Common = {
   render: { bullet: "-" | "•"; numbered: boolean };
 };
 
+/** The shared model repair call: the post's blocks and a numbered list of problems, answered with the whole post as blocks. */
+async function repairBlocksCall(ai: AiClient, input: Common, blocks: WriterBlock[], problems: string[]): Promise<WriterBlock[]> {
+  // The stable part first (the provider caches a shared prefix), the per-post part last.
+  const prompt = [
+    repairContext(input.rules, input.writingRules ?? ""),
+    `<request>\n${defuseTags(input.request)}\n</request>`,
+    `<post_blocks>\n${defuseTags(JSON.stringify({ blocks }))}\n</post_blocks>`,
+    `<problems>\n${problems.map((p, i) => `${i + 1}. ${defuseTags(p)}`).join("\n")}\n</problems>`,
+  ].join("\n\n");
+  const raw = await ai.json({ feature: "polish", model: "write", system: REPAIR_SYSTEM, prompt, schema: RepairSchema, abortSignal: input.abortSignal });
+  return RepairSchema.parse(raw).blocks;
+}
+
+/**
+ * One repair for claims the reviewer could not verify: remove them or say them without the unsupported detail.
+ * Returns the repaired text (and blocks when the draft had them), or null when the repair failed.
+ */
+export async function repairClaims(
+  ai: AiClient,
+  input: Common & { text: string; blocks?: WriterBlock[] | undefined; document: { id: string; title: string; version: number } },
+  claims: { text: string }[],
+): Promise<{ text: string; blocks?: WriterBlock[] } | null> {
+  const problems = claims.map((c) => `Unsupported claim, remove it or say it without the unsupported detail: "${c.text}"`);
+  try {
+    if (input.blocks?.length) {
+      const blocks = await repairBlocksCall(ai, input, input.blocks, problems);
+      const text = mechanicalFix(renderBlocks(blocks, input.render), input.rules, input.render.bullet).text;
+      return text.trim() ? { text, blocks } : null;
+    }
+    const res = await editDocumentText(ai, {
+      document: { ...input.document, text: input.text },
+      description: "Remove or generalise only the listed unsupported claims, and change nothing else.",
+      editRequirements: problems,
+      editScope: "local-change",
+      grounding: repairContext(input.rules, input.writingRules ?? ""),
+      abortSignal: input.abortSignal,
+    });
+    return res.ok && res.text.trim() ? { text: mechanicalFix(res.text, input.rules, input.render.bullet).text } : null;
+  } catch (err) {
+    if (isAbort(err)) throw err;
+    console.warn(`[agent] claims repair failed: ${err instanceof Error ? err.message.slice(0, 200) : String(err)}`);
+    return null;
+  }
+}
+
+export type PolishCommon = Common;
+
 const timeLeft = (deadline: Date) => deadline.getTime() - Date.now();
 
 /** Polishes a draft that came as blocks. Returns the final text and what was done. */
@@ -166,15 +213,7 @@ export async function polishDraft(
     log.modelRepair.attempted = true;
     input.abortSignal?.throwIfAborted();
     try {
-      // The stable part first (the provider caches a shared prefix), the per-post part last.
-      const prompt = [
-        repairContext(rules, input.writingRules ?? ""),
-        `<request>\n${defuseTags(input.request)}\n</request>`,
-        `<post_blocks>\n${defuseTags(JSON.stringify({ blocks }))}\n</post_blocks>`,
-        `<problems>\n${toRepair.map((v, i) => `${i + 1}. ${defuseTags(describe(v))}`).join("\n")}\n</problems>`,
-      ].join("\n\n");
-      const raw = await ai.json({ feature: "polish", model: "write", system: REPAIR_SYSTEM, prompt, schema: RepairSchema, abortSignal: input.abortSignal });
-      const repaired = RepairSchema.parse(raw).blocks;
+      const repaired = await repairBlocksCall(ai, input, blocks, toRepair.map(describe));
       const repairedText = mechanicalFix(renderBlocks(repaired, input.render), rules, input.render.bullet).text;
       if (repairedText.trim()) {
         blocks = repaired;

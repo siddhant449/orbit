@@ -19,7 +19,8 @@ import { defuseTags, frameData, oneLine } from "../data";
 import { LIMITS } from "../limits";
 import { editDocumentText } from "../specialists/editing";
 import { findHandoff, PostWritingPayload } from "../specialists/envelope";
-import { buildGrounding, groundingScopeFor, renderGrounding } from "../specialists/grounding";
+import { buildGrounding, groundingScopeFor, provenanceText, renderGrounding } from "../specialists/grounding";
+import { changedSentences, claimsMaterial, reviewClaims, type UnsupportedClaim } from "../specialists/claims";
 import { lintPost } from "../writing/lint";
 import { lastResort, mechanicalFix, polishText } from "../writing/polish";
 import { capOutput } from "./cap";
@@ -169,6 +170,26 @@ function hookOf(text: string): string | null {
 /** Occurrences of a passage in the post, overlaps included (see `countOccurrences`). */
 export const occurrences = countOccurrences;
 
+/**
+ * The claims in the sentences an edit adds or changes that the user's material does not support (spec B3). Only new or
+ * changed sentences are reviewed. A reviewer that is down returns none: the deterministic number and date check decides.
+ */
+async function unsupportedInChange(
+  ctx: TurnContext,
+  grounding: Awaited<ReturnType<typeof buildGrounding>>,
+  before: string,
+  after: string,
+  abortSignal: AbortSignal | undefined,
+): Promise<UnsupportedClaim[]> {
+  const changed = changedSentences(before, after);
+  if (changed.length === 0) return [];
+  const review = await reviewClaims(ctx.ai, { text: changed.join(" "), material: claimsMaterial(grounding, ctx.userTexts), abortSignal });
+  return review.status === "unsupported" ? review.claims : [];
+}
+
+const refusedClaims = (claims: UnsupportedClaim[], did: string) =>
+  `Refused: I couldn't verify ${claims.map((c) => `"${oneLine(c.text).slice(0, 140)}"`).join(", ")}, so I haven't ${did}. Ask the user for the real fact, or offer the change without it.`;
+
 export type UpdateDocumentInput = {
   description: string;
   editRequirements: string[];
@@ -246,7 +267,7 @@ export async function updateDocumentRun(ctx: TurnContext, input: UpdateDocumentI
     res.text = stripCitations(res.text);
     // The polish pass: mechanical fixes, at most one repair, and the character-level rules enforced last. A hard
     // violation the edit introduced is never saved; one the post already had is left for the user to decide.
-    const lintCtx = { postType: null, groundingText: null, researchDates: null, personalDetails: "allowed" as const };
+    const lintCtx = { postType: null, groundingText: provenanceText(grounding, ctx.userTexts), researchDates: null, personalDetails: "allowed" as const };
     const baseline = new Set(lintPost(doc.text, grounding.rules, lintCtx).violations.filter((v) => v.level === "hard").map((v) => v.id));
     const polished = await polishText(ctx.ai, {
       text: res.text,
@@ -262,6 +283,8 @@ export async function updateDocumentRun(ctx: TurnContext, input: UpdateDocumentI
     const introduced = polished.log.remaining.filter((v) => v.level === "hard" && !baseline.has(v.id));
     if (introduced.length > 0) return editRequirementsMissed(introduced.map((v) => v.detail));
     if (polished.text === doc.text) return unchanged(doc, res.changeSummary || "No change was needed.");
+    const unverified = await unsupportedInChange(ctx, grounding, doc.text, polished.text, abortSignal);
+    if (unverified.length > 0) return refusedClaims(unverified, "applied this edit");
     const blocked = await ctx.screenText?.(polished.text);
     if (blocked) return `Refused: ${blocked}`;
     const saved = await saveDocumentVersion(ctx.profileId, doc.id, {
@@ -364,6 +387,8 @@ export async function proposeDocumentEditsRun(
     // A passage can't be linted as a post, but the rules that work on characters apply to it too.
     const tidy = lastResort(mechanicalFix(replacement, grounding.rules, grounding.style.bullet).text, grounding.rules).text;
     if (tidy.length > LIMITS.proposalChars) return "Failed: the suggested passage came back too long. Try a shorter passage.";
+    const unverified = await unsupportedInChange(ctx, grounding, input.targetText, tidy, abortSignal);
+    if (unverified.length > 0) return refusedClaims(unverified, "suggested this change");
     const blocked = await ctx.screenText?.(tidy);
     if (blocked) return `Refused: ${blocked}`;
     if (tidy === input.targetText) return "Failed: the suggestion didn't change the passage. Ask the user what they'd like different.";

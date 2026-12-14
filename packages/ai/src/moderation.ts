@@ -2,10 +2,11 @@
  * OpenAI moderation (omni-moderation-latest) over plain fetch. Never throws: when the API is down or the key is missing the
  * check fails open and logs, so chat keeps working. Tests inject `moderate` instead of calling this.
  */
-export type ModerationResult = { flagged: boolean; categories: string[] };
+export type ModerationResult = { flagged: boolean; categories: string[]; unavailable?: true };
 export type Moderate = (text: string) => Promise<ModerationResult>;
 
 const CLEAR: ModerationResult = { flagged: false, categories: [] };
+const UNAVAILABLE: ModerationResult = { flagged: false, categories: [], unavailable: true };
 
 export function createModerator({ apiKey = process.env.OPENAI_API_KEY, fetchImpl, model = "omni-moderation-latest", timeoutMs = 4000 }: { apiKey?: string | undefined; fetchImpl?: typeof fetch; model?: string; timeoutMs?: number } = {}): Moderate {
   return async (text) => {
@@ -28,7 +29,7 @@ export function createModerator({ apiKey = process.env.OPENAI_API_KEY, fetchImpl
       return { flagged: r.flagged === true, categories: Object.entries(r.categories ?? {}).filter(([, v]) => v).map(([k]) => k) };
     } catch (err) {
       console.error(`[moderation] unavailable, letting the message through: ${err instanceof Error ? err.message : String(err)}`);
-      return CLEAR;
+      return UNAVAILABLE;
     }
   };
 }

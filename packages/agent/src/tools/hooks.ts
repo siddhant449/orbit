@@ -95,7 +95,7 @@ export async function generateHooksRun(
       scope: input.draftBody?.trim() ? groundingScopeFor({ text: `${ctx.userText}\n${input.topic}`, knowledgeIds: ctx.selections.knowledgeIds }) : "full",
     });
     const rules = grounding.rules;
-    const facts = provenanceText(grounding, `${input.topic}\n${input.draftBody ?? ""}`);
+    const facts = provenanceText(grounding, [input.topic, input.draftBody ?? ""]);
     const evidence = gatherEvidence({ facts, topic: input.topic, hasKnowledge: grounding.knowledge.length > 0 });
     const { hasStory } = evidence;
     const { available, skipped } = gatePurposes(evidence, rules.hard);
