@@ -46,6 +46,15 @@ describe("chatFetch", () => {
     expect([err.status, err.code, err.message]).toEqual([status, code, cause]);
   });
 
+  it("carries the wait on a 429 from the body, else from Retry-After", async () => {
+    vi.stubGlobal("fetch", reply(429, { code: "rate_limited", cause: "Slow down.", retryAfterSec: 42 }));
+    expect(((await post().catch((e) => e)) as ChatRequestError).retryAfterSec).toBe(42);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ code: "rate_limited", cause: "Slow down." }), { status: 429, headers: { "retry-after": "7" } })));
+    expect(((await post().catch((e) => e)) as ChatRequestError).retryAfterSec).toBe(7);
+    vi.stubGlobal("fetch", reply(400, { code: "bad_request", cause: "No." }));
+    expect(((await post().catch((e) => e)) as ChatRequestError).retryAfterSec).toBeUndefined();
+  });
+
   it("falls back to a plain message when the error body isn't JSON", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>", { status: 502 })));
     const err = (await post().catch((e) => e)) as ChatRequestError;

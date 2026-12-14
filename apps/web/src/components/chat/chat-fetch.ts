@@ -25,6 +25,8 @@ export class ChatRequestError extends Error {
     readonly code: string,
     message: string,
     readonly status: number,
+    /** Seconds to wait before sending again (429), from the body or the Retry-After header. */
+    readonly retryAfterSec?: number,
   ) {
     super(message);
     this.name = "ChatRequestError";
@@ -37,8 +39,10 @@ export const chatFetch: typeof fetch = async (input, init) => {
   const res = await fetch(input, init);
   // Only the POST carries the turn; reconnects (GET …/stream) keep the SDK's own handling.
   if (res.ok || (init?.method ?? "GET").toUpperCase() !== "POST") return res;
-  const body = (await res.json().catch(() => null)) as { code?: string; cause?: string; activeTurn?: ActiveTurn } | null;
+  const body = (await res.json().catch(() => null)) as { code?: string; cause?: string; activeTurn?: ActiveTurn; retryAfterSec?: number } | null;
   if (res.status === 409 && body?.code === "chat_turn_active") throw new ChatTurnActiveError(body.activeTurn ?? null);
   if (res.status === 409 && body?.code === "chat_turn_complete") throw new ChatTurnCompleteError(body.cause ?? FALLBACK);
-  throw new ChatRequestError(body?.code ?? "request_failed", body?.cause ?? FALLBACK, res.status);
+  const header = Number(res.headers.get("retry-after"));
+  const wait = typeof body?.retryAfterSec === "number" ? body.retryAfterSec : Number.isFinite(header) && res.headers.get("retry-after") ? header : undefined;
+  throw new ChatRequestError(body?.code ?? "request_failed", body?.cause ?? FALLBACK, res.status, res.status === 429 ? wait : undefined);
 };

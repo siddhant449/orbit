@@ -166,6 +166,41 @@ test("renders markdown safely and streams live", async ({ page }) => {
   expect(created.has(id)).toBe(true);
 });
 
+test("a rate-limited send shows the wait and recovers", async ({ page }) => {
+  await signIn(page);
+  await startChat(page, "Hello there");
+  await expect(page.getByText("Mock reply.")).toBeVisible();
+
+  // The server's 429 (the same trigger safety.spec uses): the first send is refused with a 4 s wait, the second goes through.
+  let refused = 0;
+  await page.route(
+    (url) => url.pathname === "/api/chat",
+    async (route) => {
+      if (route.request().method() !== "POST" || refused > 0) return route.fallback();
+      refused++;
+      await route.fulfill({
+        status: 429,
+        contentType: "application/json",
+        headers: { "retry-after": "4" },
+        body: JSON.stringify({ code: "rate_limited", cause: "You're going faster than Orbit can keep up with.", retryAfterSec: 4 }),
+      });
+    },
+  );
+  const box = page.getByLabel("Message", { exact: true });
+  await box.fill("One more thing");
+  await box.press("Enter");
+  // The server's text plus the wait; the draft is back and cannot be sent until the wait ends.
+  await expect(page.getByRole("alert").filter({ hasText: "You're going faster than Orbit can keep up with. Try again in" })).toBeVisible();
+  await expect(box).toHaveValue("One more thing");
+  await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+  // At zero the line goes and the composer is free again.
+  await expect(page.getByRole("alert").filter({ hasText: "going faster" })).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.getByRole("button", { name: "Send" })).toBeEnabled();
+  await box.press("Enter");
+  await expect(page.getByText("Mock reply.")).toHaveCount(2, { timeout: 30_000 });
+  await expect(userNotes(page).filter({ hasText: "One more thing" })).toHaveCount(1);
+});
+
 test("shows 409 recovery: a refused send comes back to the composer, rapid sends make one bubble", async ({ page }) => {
   await signIn(page);
   const id = await startChat(page, "Hello there");
@@ -194,7 +229,8 @@ test("shows 409 recovery: a refused send comes back to the composer, rapid sends
   );
   await page.getByLabel("Message", { exact: true }).fill("Second message");
   await page.getByLabel("Message", { exact: true }).press("Enter");
-  await expect(page.getByText("This chat is still finishing its last reply.")).toBeVisible();
+  // The 409's copy is fixed client-side now: "Still finishing the last reply…" (toast, and a status line while it waits).
+  await expect(page.getByText("Still finishing the last reply\u2026").first()).toBeVisible();
   await expect(page.getByLabel("Message", { exact: true })).toHaveValue("Second message");
   await expect(userNotes(page)).toHaveCount(1);
   await expect(userNotes(page).filter({ hasText: "Second message" })).toHaveCount(0);

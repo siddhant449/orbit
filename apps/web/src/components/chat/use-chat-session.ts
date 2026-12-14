@@ -7,8 +7,11 @@ import { mutate } from "swr";
 import type { ChatUIMessage, PanelDoc } from "@brandloop/agent/client";
 import { ChatTurnActiveError, ChatTurnCompleteError } from "./chat-fetch";
 import {
+  STILL_FINISHING_TEXT,
+  UNSAVED_TEXT,
   dropsOnRetry,
-  friendlyError,
+  failureOf,
+  waitLabel,
   hasReplyTo,
   loadOutcome,
   pollUntilIdle,
@@ -26,7 +29,7 @@ export type { ChatSelections } from "./turn-state";
 
 const POLL_FIRST_MS = 15_000;
 const POLL_EVERY_MS = 10_000;
-export const TURN_ACTIVE_TOAST = "This chat is still finishing its last reply.";
+export const TURN_ACTIVE_TOAST = STILL_FINISHING_TEXT;
 const STOP_FAILED = "The reply couldn't be stopped. Try again.";
 
 async function loadMessages(chatId: string, signal?: AbortSignal): Promise<LoadResult<ChatUIMessage>> {
@@ -59,7 +62,7 @@ export type DocumentContext = { id: string; version: number };
 export type StreamDataPart = { type: string; data: unknown };
 
 /** A notice under the conversation that isn't a failed send: recovery ended, or Stop failed. */
-export type ChatNotice = { text: string; reload?: boolean };
+export type ChatNotice = { text: string; reload?: boolean; /** The reply wasn't stored: offer Retry. */ retry?: boolean };
 
 /**
  * `useChat` wired to our routes (design section 12): last-message-only POSTs with the composer's selections,
@@ -114,6 +117,8 @@ export function useChatSession({
     onData: (part) => {
       // The output gate refused the reply that just streamed: remember the replacement and apply it when the stream ends.
       if (part.type === "data-retract") retracted.current = (part.data as { message?: string } | undefined)?.message ?? null;
+      // The server could not store the finished reply: say so and offer Retry (the message is stored; the reply is not).
+      if (part.type === "data-unsaved") setNotice({ text: UNSAVED_TEXT, retry: true });
       callbacks.current.onData?.(part as StreamDataPart);
     },
     onFinish: ({ message }) => {
@@ -135,6 +140,7 @@ export function useChatSession({
       lastErrorRef.current = err;
       if (err instanceof ChatTurnActiveError) {
         toast(TURN_ACTIVE_TOAST);
+        setStillFinishing(true);
         const current = chatRef.current;
         const out = handleTurnActive(turn, current.messages, err.activeTurn);
         if (out.messages !== current.messages) current.setMessages(out.messages);
@@ -166,6 +172,8 @@ export function useChatSession({
 
   // Recovery: poll the stored chat (with backoff, up to six minutes) until no turn runs, then adopt it.
   const [recovering, setRecovering] = useState(false);
+  // Another turn is still running in this chat (409): shown with Stop until recovery ends.
+  const [stillFinishing, setStillFinishing] = useState(false);
   const [notice, setNotice] = useState<ChatNotice | null>(null);
   const recoveryRef = useRef<AbortController | null>(null);
   // A different chat (or unmount) ends any recovery still running for this one.
@@ -200,6 +208,7 @@ export function useChatSession({
       return;
     }
     setRecovering(false);
+    setStillFinishing(false);
     turn.finished();
     if (result.status === "idle") adopt(result.chat);
     const text = recoveryMessage(result);
@@ -337,6 +346,7 @@ export function useChatSession({
       else if (recoveryRef.current && !recoveryRef.current.signal.aborted) {
         recoveryRef.current.abort();
         setRecovering(false);
+        setStillFinishing(false);
         turn.finished();
         await sync();
         setTimeout(() => void sync(), 1500);
@@ -378,11 +388,42 @@ export function useChatSession({
 
   const err = chat.error;
   const conflict = err instanceof ChatTurnActiveError || err instanceof ChatTurnCompleteError;
-  const errorText = err && !conflict ? friendlyError(err) : null;
+  const failure = err && !conflict ? failureOf(err) : null;
   // A refused message is back in the composer: edit and send it again rather than retrying as is.
-  const canRetry = errorText !== null && !restoresDraft(err);
+  const canRetry = failure !== null && !restoresDraft(err);
+
+  // A rate limit shows its wait and counts down; at zero the error clears and the composer is free again.
+  const limitSec = failure?.kind === "rate-limited" ? failure.waitSec : 0;
+  const [tick, setTick] = useState<{ err: unknown; left: number } | null>(null);
+  useEffect(() => {
+    if (limitSec <= 0) return;
+    const until = Date.now() + limitSec * 1000;
+    const timer = setInterval(() => {
+      const left = Math.ceil((until - Date.now()) / 1000);
+      if (left > 0) return setTick({ err, left });
+      clearInterval(timer);
+      chatRef.current.clearError();
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [err, limitSec]);
+  const waitLeft = limitSec > 0 ? (tick && tick.err === err ? tick.left : limitSec) : 0;
+  const errorText = failure ? (waitLeft > 0 ? `${failure.text} Try again in ${waitLabel(waitLeft)}.` : failure.text) : null;
   // While recovering, the view reads as waiting on the reply.
   const viewStatus = recovering && status !== "streaming" && status !== "submitted" ? "submitted" : status;
 
-  return { messages: chat.messages, status: viewStatus, errorText, canRetry, notice, send, sendQuickLink, sendOptionPick, stop, retry };
+  return {
+    messages: chat.messages,
+    status: viewStatus,
+    errorText,
+    canRetry,
+    signedOut: failure?.kind === "signed-out",
+    waitSec: waitLeft,
+    stillFinishing: stillFinishing && recovering,
+    notice,
+    send,
+    sendQuickLink,
+    sendOptionPick,
+    stop,
+    retry,
+  };
 }

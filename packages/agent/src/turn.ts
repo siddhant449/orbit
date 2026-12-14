@@ -71,6 +71,7 @@ export type ChatDeps = {
 const TURN_TIMEOUT_MS = 285_000;
 const DEFAULT_TITLE = "New chat";
 
+export const UNSAVED_MESSAGE = "This reply wasn't saved.";
 export const STREAM_ERROR_TEXT = "Something went wrong while answering. Try again.";
 
 /** Chat errors use Kleo's `{code, cause}` shape; `error` repeats the cause for our other routes' clients. */
@@ -261,6 +262,20 @@ function withOutcome<T extends { type: string }>(
           o.onOutcome(outcome);
         }
         controller.enqueue(chunk);
+      },
+    }),
+  );
+}
+
+/**
+ * Wraps the finished response stream: once the upstream has closed (the SDK's end hook, where the reply is stored, runs
+ * before that), a failed save is sent as a `data-unsaved` part, so the client can say the reply wasn't kept.
+ */
+function withUnsaved<T extends { type: string }>(source: ReadableStream<T>, unsaved: () => boolean): ReadableStream<T> {
+  return source.pipeThrough(
+    new TransformStream<T, T>({
+      flush(controller) {
+        if (unsaved()) controller.enqueue({ type: "data-unsaved", data: { message: UNSAVED_MESSAGE } } as unknown as T);
       },
     }),
   );
@@ -533,6 +548,8 @@ export async function runChatTurn(
     return closing !== null;
   };
 
+  /** Set when storing the finished reply failed. */
+  let saveFailed = false;
   const stream = createUIMessageStream<ChatUIMessage>({
     originalMessages: window,
     generateId: () => assistantId,
@@ -677,6 +694,7 @@ export async function runChatTurn(
         });
         if (defaultTitle && userText) deps.after(async () => void (await titleChat(metered.ai, chatId, userText)));
       } catch (err) {
+        saveFailed = true;
         log("saving the assistant message failed", err);
       } finally {
         await releaseRun(chatId, runId).catch((e) => log("releasing the run failed", e));
@@ -686,7 +704,7 @@ export async function runChatTurn(
   });
 
   return createUIMessageStreamResponse({
-    stream,
+    stream: withUnsaved(stream, () => saveFailed),
     consumeSseStream: ({ stream: sse }) => deps.registry.attach(chatId, runId, sse),
   });
 

@@ -1,5 +1,5 @@
 import { RETRYABLE } from "@brandloop/agent/client";
-import { ChatRequestError, type ActiveTurn } from "./chat-fetch";
+import { ChatRequestError, ChatTurnActiveError, type ActiveTurn } from "./chat-fetch";
 
 /** Pure pieces of the chat session, kept out of React so they can be tested directly. */
 
@@ -48,6 +48,42 @@ export function friendlyError(err: unknown): string {
   }
   if (err instanceof Error) return PROVIDER_TEXT.test(err.message) ? UNAVAILABLE : err.message || FALLBACK;
   return FALLBACK;
+}
+
+/** Fixed copy for the errors the user sees (spec D). */
+export const SIGNED_OUT_TEXT = "You've been signed out. Sign in again to send this.";
+export const STILL_FINISHING_TEXT = "Still finishing the last reply\u2026";
+export const UNSAVED_TEXT = "This reply wasn't saved.";
+
+export type ChatFailure =
+  | { kind: "signed-out"; text: string }
+  | { kind: "rate-limited"; text: string; waitSec: number }
+  | { kind: "still-finishing"; text: string }
+  | { kind: "error"; text: string };
+
+/** What a failed send is, and the words for it: 401 signed out, 429 with its wait, a running turn, anything else as `friendlyError` says. */
+export function failureOf(err: unknown): ChatFailure {
+  if (err instanceof ChatTurnActiveError) return { kind: "still-finishing", text: STILL_FINISHING_TEXT };
+  if (err instanceof ChatRequestError) {
+    if (err.status === 401) return { kind: "signed-out", text: SIGNED_OUT_TEXT };
+    if (err.status === 429) return { kind: "rate-limited", text: err.message, waitSec: Math.max(0, Math.ceil(err.retryAfterSec ?? 0)) };
+  }
+  return { kind: "error", text: friendlyError(err) };
+}
+
+/** "45 seconds", "1 minute 35 seconds", "5 minutes", "1 hour 30 minutes". */
+export function waitLabel(totalSec: number): string {
+  const n = (v: number, unit: string) => `${v} ${unit}${v === 1 ? "" : "s"}`;
+  const sec = Math.max(0, Math.ceil(totalSec));
+  if (sec < 60) return n(sec, "second");
+  if (sec < 3600) {
+    const m = Math.floor(sec / 60);
+    const r = sec % 60;
+    return r ? `${n(m, "minute")} ${n(r, "second")}` : n(m, "minute");
+  }
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  return m ? `${n(h, "hour")} ${n(m, "minute")}` : n(h, "hour");
 }
 
 /** Recovery polling: patient enough for a long reply on another instance, then it gives up. */

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ChatRequestError, ChatTurnActiveError } from "./chat-fetch";
 import {
+  SIGNED_OUT_TEXT,
+  STILL_FINISHING_TEXT,
+  UNSAVED_TEXT,
+  failureOf,
+  waitLabel,
   dropsOnRetry,
   friendlyError,
   hasReplyTo,
@@ -254,5 +259,33 @@ describe("stopWithRetries (spec A5)", () => {
     }, { sleep: instant });
     expect(ok).toBe(true);
     expect(calls).toBe(2);
+  });
+});
+
+describe("what each failed send says (spec D)", () => {
+  it("401 reads as signed out, with the fixed copy", () => {
+    expect(SIGNED_OUT_TEXT).toBe("You've been signed out. Sign in again to send this.");
+    expect(failureOf(new ChatRequestError("signed_out", "Sign in.", 401))).toEqual({ kind: "signed-out", text: SIGNED_OUT_TEXT });
+  });
+  it("429 keeps the server's text and carries the wait", () => {
+    expect(failureOf(new ChatRequestError("rate_limited", "Give it 5 minutes.", 429, 300))).toEqual({ kind: "rate-limited", text: "Give it 5 minutes.", waitSec: 300 });
+    expect(failureOf(new ChatRequestError("daily_limit", "Back tomorrow.", 429))).toEqual({ kind: "rate-limited", text: "Back tomorrow.", waitSec: 0 });
+  });
+  it("a 409 for a running turn has fixed copy; the unsaved line is fixed", () => {
+    expect(STILL_FINISHING_TEXT).toBe("Still finishing the last reply\u2026");
+    expect(failureOf(new ChatTurnActiveError(null))).toEqual({ kind: "still-finishing", text: STILL_FINISHING_TEXT });
+    expect(UNSAVED_TEXT).toBe("This reply wasn't saved.");
+  });
+  it("attachments with no app URL show the server's line; other errors map as before", () => {
+    expect(failureOf(new ChatRequestError("attachments_unavailable", "Attachments aren't available right now.", 400))).toEqual({ kind: "error", text: "Attachments aren't available right now." });
+    expect(failureOf(new TypeError("Failed to fetch")).kind).toBe("error");
+  });
+  it("words a wait for the countdown", () => {
+    expect(waitLabel(1)).toBe("1 second");
+    expect(waitLabel(45)).toBe("45 seconds");
+    expect(waitLabel(300)).toBe("5 minutes");
+    expect(waitLabel(95)).toBe("1 minute 35 seconds");
+    expect(waitLabel(7200)).toBe("2 hours");
+    expect(waitLabel(5400)).toBe("1 hour 30 minutes");
   });
 });

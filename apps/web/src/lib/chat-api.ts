@@ -24,7 +24,7 @@ import { z } from "zod";
 import { CHAT_MODELS, isChatModel } from "@brandloop/ai";
 import { getAccount } from "@/lib/account";
 import { getChatDeps, isMockMode } from "@/lib/chat-deps";
-import { checkAttachments, readCappedJson } from "@/lib/chat-request";
+import { appOrigin, checkAttachments, readCappedJson } from "@/lib/chat-request";
 import { AI_UNAVAILABLE_MESSAGE } from "@/lib/run-job";
 
 /**
@@ -60,7 +60,11 @@ export async function postChatHandler(request: Request): Promise<Response> {
   const parsed = ChatRequestSchema.safeParse(read.value);
   if (!parsed.success) return badRequest();
   const body = checkAttachments(parsed.data);
-  if (!body) return badRequest("Attachments must be files uploaded to Brandloop.");
+  if (!body) {
+    // No trusted app origin: no attachment can be checked, which the server log already said at startup.
+    if (appOrigin() === null) return chatError("attachments_unavailable", "Attachments aren't available right now.", 400);
+    return badRequest("Attachments must be files uploaded to Brandloop.");
+  }
   if (body.model != null && !isChatModel(body.model)) return badRequest("That model isn't available.");
   const saved = await getAiModelPref(ids.profileId);
   const model = body.model ?? (isChatModel(saved) ? saved : null);

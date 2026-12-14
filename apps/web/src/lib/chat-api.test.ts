@@ -336,6 +336,18 @@ describe("attachment origin (fix round 2)", () => {
     expect(checkAttachments({ ...body, message: { ...body.message, parts: [text] } } as never, { NODE_ENV: "production" })).not.toBeNull();
   });
 
+  it("with no app URL, a file part is refused with the plain attachments line", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("APP_URL", "");
+    const res = await send("http://localhost:3000", [text, file("/api/files/x.png")]);
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ code: "attachments_unavailable", cause: "Attachments aren't available right now." });
+    // Without files the app works as before.
+    const ok = await send("http://localhost:3000", [text]);
+    expect(ok.status).toBe(200);
+    await ok.text();
+  });
+
   it("only accepts image and PDF media types", async () => {
     expect((await send("http://localhost:3000", [text, file("/api/files/x.txt", "text/plain")])).status).toBe(400);
     expect((await send("http://localhost:3000", [text, file("/api/files/x.html", "text/html")])).status).toBe(400);

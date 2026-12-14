@@ -20,7 +20,14 @@ export default clerkMiddleware(async (auth, req) => {
     if (!userId) return NextResponse.rewrite(new URL("/welcome", req.url));
     return;
   }
-  if (!isPublicRoute(req)) await auth.protect();
+  if (!isPublicRoute(req)) {
+    // The chat's own requests are answered, not redirected or hidden, so the page can say "signed out" and keep the draft.
+    if (req.nextUrl.pathname.startsWith("/api/chat") && !(await auth()).userId) {
+      const cause = "You've been signed out. Sign in again to send this.";
+      return NextResponse.json({ code: "signed_out", cause, error: cause }, { status: 401 });
+    }
+    await auth.protect();
+  }
 });
 
 export const config = {

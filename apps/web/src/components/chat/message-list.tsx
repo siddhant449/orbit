@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
 import { toast } from "sonner";
 import { panelsOf, type ChatUIMessage } from "@brandloop/agent/client";
 import { Button, cn } from "@brandloop/ui";
@@ -8,7 +9,7 @@ import { CheckIcon, CopyIcon } from "@brandloop/ui/icons";
 import { AssistantAvatar } from "./assistant-avatar";
 import { hasVisibleParts, MessageParts, replyText } from "./message-parts";
 import { messageKeys, waitingKey } from "./reply-keys";
-import { retryableTail } from "./chat-logic";
+import { STILL_FINISHING_TEXT, retryableTail } from "./chat-logic";
 import { SwapProvider, usedTemplates } from "@/components/templates/swap";
 
 type Status = "submitted" | "streaming" | "ready" | "error";
@@ -123,6 +124,8 @@ export function MessageList({
   onRetry,
   onRetryReply,
   notice,
+  signedOut = false,
+  stillFinishing = false,
   followUps,
   onSwapTemplate,
 }: {
@@ -135,13 +138,18 @@ export function MessageList({
   /** Retry under the newest reply when it ended `failed`, `stopped`, `timed-out` or `incomplete` (live and after a reload). */
   onRetryReply?: () => void;
   /** Recovery ended without a reply to show, or Stop failed. */
-  notice?: { text: string; reload?: boolean } | null;
+  notice?: { text: string; reload?: boolean; retry?: boolean } | null;
+  /** The send was refused because the session ended: the notice offers "Sign in again". */
+  signedOut?: boolean;
+  /** A 409: another turn is still running in this chat. Stop (in the composer) ends it. */
+  stillFinishing?: boolean;
   /** Follow-up chips under the newest finished reply (the post's quick links). */
   followUps?: ReactNode;
   /** Swap on a draft card: re-apply another template to the open post. Absent: the card only names the template. */
   onSwapTemplate?: (t: { slug: string; title: string }) => void;
 }) {
   const shown = messages.filter((m) => !m.metadata?.hideInUI);
+  const path = usePathname();
   // Live and waiting read the full list: a hidden quick-link message still starts a turn.
   const last = messages.at(-1);
   const busy = status === "submitted" || status === "streaming";
@@ -188,13 +196,26 @@ export function MessageList({
           <Notice
             text={errorText}
             action={
-              onRetry && (
-                <Button variant="secondary" size="sm" onClick={onRetry}>
-                  Try again
+              signedOut ? (
+                <Button asChild variant="secondary" size="sm">
+                  <a href={`/sign-in?redirect_url=${encodeURIComponent(path ?? "/")}`}>Sign in again</a>
                 </Button>
+              ) : (
+                onRetry && (
+                  <Button variant="secondary" size="sm" onClick={onRetry}>
+                    Try again
+                  </Button>
+                )
               )
             }
           />
+        </li>
+      )}
+      {stillFinishing && (
+        <li>
+          <p role="status" data-still-finishing="" className="pl-10 text-[14px] leading-[1.5] text-text-2 sm:pl-11">
+            {STILL_FINISHING_TEXT}
+          </p>
         </li>
       )}
       {onRetryReply && !busy && !errorText && retryableTail(messages) && (
@@ -211,11 +232,15 @@ export function MessageList({
           <Notice
             text={notice.text}
             action={
-              notice.reload && (
+              notice.reload ? (
                 <Button variant="secondary" size="sm" onClick={() => window.location.reload()}>
                   Reload
                 </Button>
-              )
+              ) : notice.retry && onRetryReply ? (
+                <Button variant="secondary" size="sm" onClick={onRetryReply}>
+                  Retry
+                </Button>
+              ) : undefined
             }
           />
         </li>

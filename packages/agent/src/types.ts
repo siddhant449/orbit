@@ -72,6 +72,8 @@ export type ChatDataParts = {
   document: { id: string; title: string; version: number; text: string };
   /** The reply that just streamed was refused by the output gate: the client replaces the message with `message` at once. */
   retract: { message: string };
+  /** The finished reply could not be stored: the client says so and offers Retry. Sent after the stream's `finish`. */
+  unsaved: { message: string };
 };
 
 const HandoffSummarySchema = z.object({

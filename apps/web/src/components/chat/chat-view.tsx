@@ -121,7 +121,7 @@ export function ChatView({
 
   const post = useDocument(initialDocument);
   const desktop = useMediaQuery(DESKTOP_PANEL);
-  const { messages, status, errorText, canRetry, notice, send, sendQuickLink, sendOptionPick, stop, retry } = useChatSession({
+  const { messages, status, errorText, canRetry, signedOut, waitSec, stillFinishing, notice, send, sendQuickLink, sendOptionPick, stop, retry } = useChatSession({
     chatId,
     initialMessages,
     selections: {
@@ -376,6 +376,8 @@ export function ChatView({
               onRetry={canRetry ? () => void retry() : undefined}
               onRetryReply={() => void retry()}
               notice={notice}
+              signedOut={signedOut}
+              stillFinishing={stillFinishing}
               followUps={hasPost ? <QuickLinkChips onPick={quickLink} disabled={busy} /> : undefined}
               onSwapTemplate={swapTemplate}
             />
@@ -428,6 +430,7 @@ export function ChatView({
             onSend={submit}
             onStop={() => void stop()}
             busy={busy}
+            waitSec={waitSec}
             voices={voices}
             selectedVoiceId={selectedVoiceId}
             knowledge={knowledge}

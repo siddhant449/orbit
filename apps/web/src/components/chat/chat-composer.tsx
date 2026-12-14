@@ -7,6 +7,7 @@ import { SendIcon } from "@brandloop/ui/icons";
 import { VoicePicker, type VoiceOption } from "@/components/home/voice-picker";
 import { ModelPicker, type AiModelInfo } from "./model-picker";
 import { FormatMenu } from "./format-menu";
+import { waitLabel } from "./chat-logic";
 import { KnowledgeChip, KnowledgePicker, type KnowledgeChoice } from "./knowledge-picker";
 
 /** Where the home composer sat when the chat started: the docked composer glides from there. */
@@ -41,6 +42,7 @@ export function ChatComposer({
   onSend,
   onStop,
   busy,
+  waitSec = 0,
   voices,
   selectedVoiceId,
   knowledge,
@@ -60,6 +62,8 @@ export function ChatComposer({
   onSend: () => void;
   onStop: () => void;
   busy: boolean;
+  /** Seconds left of a rate limit: sending is off until it reaches zero (the typed text stays). */
+  waitSec?: number;
   voices: VoiceOption[];
   selectedVoiceId: string | null;
   knowledge: KnowledgeChoice[];
@@ -79,7 +83,7 @@ export function ChatComposer({
 }) {
   const sheetRef = useRef<HTMLFormElement>(null);
   useHandoff(sheetRef, fromRect);
-  const canSend = !busy && value.trim().length > 0;
+  const canSend = !busy && waitSec <= 0 && value.trim().length > 0;
 
   return (
     <form
@@ -114,7 +118,7 @@ export function ChatComposer({
           rows={1}
           data-lenis-prevent
           enterKeyHint="send"
-          placeholder={busy ? "Orbit is writing…" : (placeholder ?? "Reply, or ask for a change…")}
+          placeholder={busy ? "Orbit is writing…" : waitSec > 0 ? `You can send again in ${waitLabel(waitSec)}` : (placeholder ?? "Reply, or ask for a change…")}
           className="block max-h-[min(40vh,320px)] min-h-[44px] w-full resize-none bg-transparent px-4 pt-4 text-[16px] leading-[1.5] text-text outline-none [field-sizing:content] placeholder:text-text-3 sm:px-5"
         />
         <div className="flex items-center justify-between gap-2 px-3 pb-3 pt-2 [--composer-control:44px] @md:[--composer-control:40px]">
