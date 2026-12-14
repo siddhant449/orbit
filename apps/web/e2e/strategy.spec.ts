@@ -71,3 +71,32 @@ test("strategy: sections render, mix sums to 100, tagline edit persists", async 
   await expect(page.getByRole("alertdialog")).toContainText("A new strategy will replace the current one, including your edits.");
   await page.getByRole("button", { name: "Cancel" }).click();
 });
+
+test("strategy generation and chat share one daily total", async ({ page }) => {
+  test.skip(process.env.AI_MOCK_MODEL !== "1", "Needs AI_MOCK_MODEL=1");
+  const DAILY = "You've reached today's AI usage limit for this profile.";
+  await page.goto("/sign-in");
+  await clerk.signIn({ page, emailAddress: email! });
+  await page.goto("/");
+  // Put today's shared `ai` counter at far more than the cap (the e2e server's cap is $3 or less).
+  const set = (microUsd: number) => page.request.post("/api/dev/ai-counter", { data: { microUsd } });
+  expect((await set(50_000_000)).ok()).toBe(true);
+  try {
+    // Chat: the composer shows the daily-limit text.
+    const box = page.getByLabel("Message", { exact: true });
+    await box.fill("Give me a post idea");
+    await box.press("Enter");
+    await expect(page.getByText(DAILY).first()).toBeVisible({ timeout: 30_000 });
+
+    // Strategy generation answers the same total, with the same text.
+    const res = await page.request.post("/api/strategy/generate");
+    expect(res.status()).toBe(429);
+    expect(await res.json()).toMatchObject({ code: "daily_limit", error: expect.stringContaining(DAILY) });
+    await page.goto("/strategy");
+    await page.getByRole("button", { name: "Regenerate strategy" }).click();
+    await page.getByRole("button", { name: "Replace strategy" }).click();
+    await expect(page.getByText(DAILY).first()).toBeVisible({ timeout: 15_000 });
+  } finally {
+    await set(0);
+  }
+});
