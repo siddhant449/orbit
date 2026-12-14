@@ -1,4 +1,4 @@
-import type { InferUITools, Tool, UIMessage } from "ai";
+import type { InferUITools, UIMessage } from "ai";
 import type { TurnContext } from "../context";
 import type { ChatDataParts, MessageMetadata } from "../types";
 import { delegateTools } from "./delegate";
@@ -19,15 +19,13 @@ function baseTools(ctx: TurnContext) {
 }
 
 /**
- * Every tool the orchestrator gets this turn. `web_search` (provider-executed) is added only when the
- * user has web search on and the caller supplies the tool. Later tasks add their groups here.
+ * Every tool the orchestrator gets this turn. Later tasks add their groups here.
  */
-export function buildTools(ctx: TurnContext, opts: { webSearchTool?: Tool | null } = {}) {
+export function buildTools(ctx: TurnContext) {
   // Web access is `researchTopic` (dated, sourced, windowed); the provider's own `web_search` is no longer given to the model.
   const tools: ReturnType<typeof baseTools> & Partial<ReturnType<typeof researchTools>> & Partial<ReturnType<typeof visualTools>> = baseTools(ctx);
   if (ctx.visuals) Object.assign(tools, visualTools(ctx));
   if (ctx.selections.webSearchEnabled && ctx.research.provider) Object.assign(tools, researchTools(ctx));
-  void opts;
   return tools;
 }
 

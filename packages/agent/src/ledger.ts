@@ -8,7 +8,6 @@ export type TurnOutcome = {
   toolResults: { toolName: string; ok: boolean }[];
   handoffs: ActiveTask["handoffs"];
   artifact: { id: string; title: string } | null;
-  flow: { id: string; step: string } | null;
   picker: { id: string; question: string } | null;
   now: Date;
 };
@@ -80,7 +79,6 @@ export function nextActiveTask(prev: ActiveTask | null, turn: TurnOutcome, newId
     recentDirections: directions.slice(-MAX_DIRECTIONS),
     pendingQuestion,
     missingFacts: needsInput ? [...new Set(turn.handoffs.flatMap((h) => h.missingFacts))].slice(0, 5) : [],
-    flow: turn.flow,
     pendingPicker: turn.picker,
     updatedAt: turn.now.toISOString(),
   };
@@ -99,7 +97,6 @@ export function renderActiveTask(task: ActiveTask | null): string {
   if (task.pendingQuestion) lines.push(`pending question: ${task.pendingQuestion}`);
   if (task.missingFacts.length > 0) lines.push(`missing facts: ${task.missingFacts.join(" | ")}`);
   if (task.pendingPicker) lines.push(`pending picker: ${task.pendingPicker.id} | ${task.pendingPicker.question}`);
-  if (task.flow) lines.push(`flow: ${task.flow.id} | step ${task.flow.step}`);
   if (task.handoffs.length > 0) {
     lines.push("handoffs:");
     for (const h of task.handoffs) {

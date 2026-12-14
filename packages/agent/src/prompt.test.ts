@@ -1,6 +1,8 @@
 import { prisma, writeSection } from "@brandloop/db";
+import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { buildSystemPrompt, loadPromptInput, STATIC_PREFIX, type PromptInput } from "./prompt";
+import { ChatRequestSchema } from "./types";
 import { cleanup, testContext, testProfile } from "./test/fixtures";
 
 const sel: PromptInput["selections"] = { knowledge: [], webSearchEnabled: true, quickLinkKey: null };
@@ -13,7 +15,6 @@ const base: PromptInput = {
   activeTask: null,
   selections: sel,
   document: null,
-  skills: [],
 };
 const input = (over: Partial<PromptInput> = {}): PromptInput => ({ ...base, ...over });
 
@@ -137,10 +138,29 @@ describe("loadPromptInput", () => {
     expect(got.selections).toEqual({ knowledge: [{ id: mine.id, title: "Pricing notes" }], webSearchEnabled: false, quickLinkKey: "review-it", timelyBlocked: false });
     expect(got.document).toEqual(doc);
     expect(got.writingStyleName).toBeNull();
-    expect(got.skills).toEqual([]);
     const prompt = buildSystemPrompt(got);
     expect(prompt).not.toContain("secret pricing body");
     expect(prompt).toContain("Asha Rao");
+  });
+});
+
+describe("dead prompt blocks", () => {
+  it("has no skills block and no guided-flow rule", () => {
+    const s = buildSystemPrompt(input());
+    expect(s).not.toContain("<skills>");
+    expect(s).not.toContain("<flow>");
+    expect(s.toLowerCase()).not.toContain("guided flow");
+  });
+  it("strips flowType and flowStep from a request instead of rejecting it", () => {
+    const body = ChatRequestSchema.parse({
+      id: randomUUID(),
+      runId: randomUUID(),
+      message: { id: "m1", role: "user", parts: [{ type: "text", text: "hi" }] },
+      flowType: "ideas-for-me",
+      flowStep: "start",
+    });
+    expect("flowType" in body).toBe(false);
+    expect("flowStep" in body).toBe(false);
   });
 });
 

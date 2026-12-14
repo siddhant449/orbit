@@ -19,7 +19,6 @@ export type PromptInput = {
   document: { id: string; title: string; version: number; text: string } | null;
   /** The angle the user picked from an options panel this turn (resolved on the server), or null. */
   pickedAngle?: { question: string; label: string; brief: string; category?: string | null } | null;
-  skills: { name: string; description: string }[];
   /** True when the image tools are offered this turn. */
   visuals?: boolean;
 };
@@ -58,7 +57,7 @@ export const STATIC_PREFIX = `You are Orbit's writing partner for one person's L
 - Changes to the open post: updateDocument, or proposeDocumentEdits to suggest a new version of one passage the user can apply. Earlier versions: getPostVersions, then updateDocument with restoreVersion.
 - Durable facts about the user and anything they ask you to remember: saveMemory. Corrections: editMemory (readMemory first so the find text matches exactly). Never save your own words, your questions or the user's task requests as memory, and never a fact that only a writing request or a test implies ("write a post for founders hiring their first engineer" says nothing about the user). The server refuses such facts.
 - Current events and "this week" questions: researchTopic (web search must be on; the server may already have run it as the first step). If it is skipped or fails, still write; never refuse a draft for lack of research. Name the dates of the items you use, say what was excluded and why in one line, and never state current events from memory. A post that uses research gets its Sources line from the server.
-- In a guided flow, follow the <flow> step guide. To ask the user to choose, call presentOptions and stop; never list the same options in text too. If they type their own answer while a picker is open (no <picked_angle> block is present), that typed text is their chosen angle or idea: write with it (delegateWriting, then createDocument) and ask nothing more. Never ask them to paste or repeat options you showed in a picker: the options are listed in that picker's tool output, so read them there.
+- To ask the user to choose, call presentOptions and stop; never list the same options in text too. If they type their own answer while a picker is open (no <picked_angle> block is present), that typed text is their chosen angle or idea: write with it (delegateWriting, then createDocument) and ask nothing more. Never ask them to paste or repeat options you showed in a picker: the options are listed in that picker's tool output, so read them there.
 - updateContentStrategy only after the user picked an option that applies the change.
 - At most one call per specialist per request, unless the first one returned missingInput.
 - Only call tools you have been given in this request.
@@ -125,17 +124,12 @@ function composerBlock(input: PromptInput): string {
   return lines.join("\n");
 }
 
-function skillsBlock(skills: PromptInput["skills"]): string {
-  if (skills.length === 0) return "No skills are available yet.";
-  return skills.map((s) => `- ${s.name}: ${s.description}`).join("\n");
-}
-
 function pickedAngleBlock(angle: PromptInput["pickedAngle"]): string {
   if (!angle) return "";
   return `<picked_angle>\nQuestion asked: ${data(angle.question)}\nThe user picked: ${data(angle.label)}\nWriting brief for this angle:\n${data(angle.brief)}\n</picked_angle>\nThe user has answered. Ask nothing more and call presentOptions no more: write now with this brief (put it in the delegateWriting request, or the updateDocument description if a post is open), then reply with exactly the closing line the rules give.`;
 }
 
-/** The orchestrator's system prompt: the static prefix, then the skills index, then per-profile and per-turn context. */
+/** The orchestrator's system prompt: the static prefix, then per-profile and per-turn context. */
 export function buildSystemPrompt(input: PromptInput): string {
   const doc = input.document;
   const documentBlock = doc
@@ -143,7 +137,6 @@ export function buildSystemPrompt(input: PromptInput): string {
     : "No post is open in this chat.";
   return [
     STATIC_PREFIX,
-    `<skills>\n${skillsBlock(input.skills)}\n</skills>`,
     `<profile>\n${data(profileBlock(input))}\n</profile>`,
     `<memory_index>\n${data(input.memoryIndex.trim()) || "Memory is empty."}\n</memory_index>`,
     `<active_task>\n${data(renderActiveTask(input.activeTask))}\n</active_task>`,
@@ -208,7 +201,6 @@ export async function loadPromptInput(ctx: TurnContext, activeTask: ActiveTask |
     },
     document: ctx.documentRef.current,
     pickedAngle: ctx.pickedAngle ?? null,
-    skills: [],
     visuals: Boolean(ctx.visuals),
   };
 }

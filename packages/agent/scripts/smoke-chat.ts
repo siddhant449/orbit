@@ -51,7 +51,6 @@ async function main() {
         embedder: null,
         registry: createRunRegistry(),
         after: () => {},
-        webSearchTool: null,
       },
       { userId: acc.user.id, profileId },
       {

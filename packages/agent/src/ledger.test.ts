@@ -13,7 +13,6 @@ const outcome = (over: Partial<TurnOutcome> = {}): TurnOutcome => ({
   toolResults: [],
   handoffs: [],
   artifact: null,
-  flow: null,
   picker: null,
   now: new Date("2026-10-21T09:00:00Z"),
   ...over,
@@ -73,19 +72,17 @@ describe("nextActiveTask", () => {
     expect(next(null, outcome({ status: "error" })).status).toBe("failed");
   });
 
-  it("stays active with a pending picker and stores the flow it was given", () => {
+  it("stays active with a pending picker", () => {
     const t = next(
       null,
       outcome({
         picker: { id: "call_p", question: "Which angle?" },
-        flow: { id: "ideas-for-me", step: "start" },
         assistantText: "Pick one.",
       }),
     );
     expect(t.status).toBe("active");
     expect(t.pendingPicker).toEqual({ id: "call_p", question: "Which angle?" });
     expect(t.pendingQuestion).toBe("Which angle?");
-    expect(t.flow).toEqual({ id: "ideas-for-me", step: "start" });
   });
 
   it("caps recentDirections at 5 and completedActions at 10", () => {

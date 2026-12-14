@@ -52,7 +52,7 @@ async function main() {
     const before = await createDocumentForChat(profileId, chatId, { title: "Saying no", text: POST });
     console.log(`before: version ${before.version}, hook ${POST.split("\n")[0]!.length} chars`);
     const res = await runChatTurn(
-      { model: getModel("generate"), ai: createAiClient(), embedder: null, registry: createRunRegistry(), after: () => {}, webSearchTool: null },
+      { model: getModel("generate"), ai: createAiClient(), embedder: null, registry: createRunRegistry(), after: () => {} },
       { userId: acc.user.id, profileId },
       {
         id: chatId,

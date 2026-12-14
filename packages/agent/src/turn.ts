@@ -24,7 +24,6 @@ import {
   ToolCallRepairError,
   toUIMessageStream,
   type LanguageModel,
-  type Tool,
   type UIMessageStreamWriter,
 } from "ai";
 import type { ResearchProvider } from "./research/provider";
@@ -55,7 +54,6 @@ export type ChatDeps = {
   registry: RunRegistry;
   /** Runs work after the response is sent (Next's `after`). */
   after: (fn: () => Promise<void>) => void;
-  webSearchTool?: Tool | null;
   /** Dated research (Task W9). Null or absent: the web is not searched. */
   research?: ResearchProvider | null;
   /** Image tools (suggest, propose, edit). Null or absent: the tools are not offered. */
@@ -507,7 +505,6 @@ export async function runChatTurn(
           artifact: ctx.documentRef.current
             ? { id: ctx.documentRef.current.id, title: ctx.documentRef.current.title }
             : null,
-          flow: null,
           picker: pendingPicker(parts),
           now: now(),
         };
@@ -570,8 +567,6 @@ export async function runChatTurn(
         webSearchEnabled: body.webSearchEnabled,
         documentContext: body.documentContext ?? null,
         quickLinkKey: body.quickLinkKey ?? null,
-        flowType: body.flowType ?? null,
-        flowStep: body.flowStep ?? null,
         uiAction: body.uiAction ?? null,
         optionPick: body.optionPick ?? null,
       },
@@ -667,7 +662,7 @@ export async function runChatTurn(
       },
       deadline: new Date(Date.now() + (deps.turnTimeoutMs ?? TURN_TIMEOUT_MS)),
     };
-    const tools = tagToolErrors(buildTools(ctx, { webSearchTool: deps.webSearchTool }));
+    const tools = tagToolErrors(buildTools(ctx));
     const instructions = buildSystemPrompt(await loadPromptInput(ctx, prevTask));
     const modelMessages = await convertToModelMessages(modelWindow, { tools, ignoreIncompleteToolCalls: true });
     const controller = deps.registry.start(chatId, runId);

@@ -257,7 +257,6 @@ async function main() {
     embedder: createEmbedder(apiKey),
     registry: createRunRegistry(),
     after: () => {},
-    webSearchTool: null,
   };
   const judge = createAiClient(apiKey);
 

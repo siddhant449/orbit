@@ -2,9 +2,7 @@ import { fakeResearchProvider } from "../mock";
 import { SOURCE_DROPPED_MARKER } from "@brandloop/ai";
 import { fakeEmbedder } from "@brandloop/ai/testing";
 import { createKnowledge, prisma, replaceChunks } from "@brandloop/db";
-import { tool } from "ai";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { z } from "zod";
 import { cleanup, testContext, testProfile } from "../test/fixtures";
 import { buildTools } from "./index";
 import { listKBText, readKBText, searchKBText } from "./knowledge";
@@ -137,9 +135,8 @@ describe("buildTools", () => {
   });
 
   it("offers researchTopic (never the provider's web_search) only when web search is on and a provider exists", async () => {
-    const fakeTool = tool({ description: "x", inputSchema: z.object({}), execute: async () => "" });
     const provider = fakeResearchProvider();
-    const names = async (over: Parameters<typeof testContext>[0]) => Object.keys(buildTools(await testContext(over), { webSearchTool: fakeTool }));
+    const names = async (over: Parameters<typeof testContext>[0]) => Object.keys(buildTools(await testContext(over)));
     const off = await names({ selections: { ...sel, webSearchEnabled: false }, research: { provider, brief: null, calls: 0, required: false } });
     expect(off).not.toContain("researchTopic");
     const on = await names({ research: { provider, brief: null, calls: 0, required: false } });

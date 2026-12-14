@@ -51,8 +51,6 @@ export const ChatRequestSchema = z.object({
   documentContext: z.object({ id: z.string().min(1), version: z.number().int().min(1) }).optional(),
   quickLinkKey: z.string().min(1).optional(),
   optionPick: OptionPickSchema.optional(),
-  flowType: z.string().min(1).nullable().optional(),
-  flowStep: z.string().min(1).nullable().optional(),
   uiAction: z.enum(["start-flow", "quick-link", "composer-action", "option-pick"]).nullable().optional(),
 });
 export type ChatRequestBody = z.infer<typeof ChatRequestSchema>;
@@ -101,7 +99,6 @@ export const ActiveTaskSchema = z.object({
   pendingQuestion: z.string().nullable(),
   /** Facts the writer is waiting for; cleared once the task moves on. Older stored tasks parse as empty. */
   missingFacts: z.array(z.string()).default([]),
-  flow: z.object({ id: z.string(), step: z.string() }).nullable(),
   pendingPicker: z.object({ id: z.string(), question: z.string() }).nullable(),
   updatedAt: z.string(),
 });

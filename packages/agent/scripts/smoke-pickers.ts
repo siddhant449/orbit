@@ -65,7 +65,6 @@ async function main() {
     embedder: createEmbedder(apiKey),
     registry: createRunRegistry(),
     after: () => {},
-    webSearchTool: search,
     research: selectResearchProvider({}, { model: metered(getModel("extract", apiKey)), webSearch: search }),
   };
   let profileId = "";

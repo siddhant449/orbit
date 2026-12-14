@@ -39,7 +39,7 @@ export function getChatDeps(modelId?: string | null): ChatDeps {
   if (isMockMode()) {
     const pace = Number(process.env.AI_MOCK_CHUNK_MS);
     const model = createScriptedChatModel(Number.isFinite(pace) && pace > 0 ? { chunkDelayMs: pace } : {});
-    return { ...base, model, ai: scriptedAi(), embedder: fakeEmbedder(), webSearchTool: null, research: fakeResearchProvider() };
+    return { ...base, model, ai: scriptedAi(), embedder: fakeEmbedder(), research: fakeResearchProvider() };
   }
   const search = webSearchTool();
   return {
@@ -47,7 +47,6 @@ export function getChatDeps(modelId?: string | null): ChatDeps {
     model: modelId ? getModelById(modelId) : getModel("generate"),
     ai: createAiClient(),
     embedder: createEmbedder(),
-    webSearchTool: search,
     // Dated research: OpenAI's web search through the extract model by default, Perplexity when RESEARCH_PROVIDER says so.
     research: selectResearchProvider(process.env, { model: getModel("extract"), webSearch: search }),
   };

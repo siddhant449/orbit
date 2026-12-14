@@ -37,7 +37,6 @@ describe("getChatDeps", () => {
     const deps = getChatDeps();
     expect(modelIdOf(deps.model)).toBe("mock-chat");
     expect(await deps.ai.text({ model: "extract", system: "s", prompt: "p" })).toBe("Mock chat");
-    expect(deps.webSearchTool ?? null).toBeNull();
     expect((await deps.embedder!.embed(["hello"]))[0]).toHaveLength(1536);
   });
 
@@ -47,7 +46,6 @@ describe("getChatDeps", () => {
     vi.stubEnv("AI_MODEL_GENERATE", undefined);
     const deps = getChatDeps();
     expect(modelIdOf(deps.model)).toBe("gpt-6-luna");
-    expect((deps.webSearchTool as { id: string }).id).toBe("openai.web_search");
   });
 
   it("shares one run registry across calls", () => {
