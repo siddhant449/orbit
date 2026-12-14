@@ -17,6 +17,8 @@ export type ChatSelections = {
 export class TurnState {
   selections: ChatSelections = { selectedKnowledgeBaseIds: [], selectedWritingStyleId: null, webSearchEnabled: true };
   runId: string | null = null;
+  /** The choices each sent message went out with (format, post version, web search, option pick), for its retry. */
+  private sent = new Map<string, Record<string, unknown>>();
   constructor(public pendingId: string | null) {}
 
   update(selections: ChatSelections) {
@@ -50,7 +52,17 @@ export class TurnState {
     const message = messages.at(-1)!;
     this.runId = crypto.randomUUID();
     this.pendingId = message.id;
-    return { body: { id, runId: this.runId, message, ...this.selections, ...body } };
+    const choices = { ...this.selections, ...body };
+    this.sent.delete(message.id);
+    this.sent.set(message.id, choices);
+    if (this.sent.size > 20) this.sent.delete(this.sent.keys().next().value!);
+    return { body: { id, runId: this.runId, message, ...choices } };
+  }
+
+  /** What this message was sent with (its request body less the ids and the message), or null when this page didn't send it. */
+  retryChoices(messageId: string): Record<string, unknown> | null {
+    const choices = this.sent.get(messageId);
+    return choices ? { ...choices } : null;
   }
 
   transport() {

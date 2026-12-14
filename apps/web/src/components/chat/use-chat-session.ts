@@ -270,18 +270,19 @@ export function useChatSession({
   }, [status, chatId, turn]);
 
   /** `formatId`: a framework or template for this message only (sent in the body, so it never lingers in the selections). */
-  const send = useCallback(async (text: string, opts: { formatId?: string | null } = {}) => {
+  const send = useCallback(async (text: string, opts: { formatId?: string | null; choices?: Record<string, unknown> } = {}) => {
     const t = text.trim();
     if (!t) return;
     lastErrorRef.current = null;
     setNotice(null);
     const ctx = docContext.current;
-    const body = { ...(ctx ? { documentContext: ctx } : {}), ...(opts.formatId ? { selectedFormatId: opts.formatId } : {}) };
+    // `choices`: what an earlier send of this text went out with (a retry after the message was lost).
+    const body = { ...(ctx ? { documentContext: ctx } : {}), ...(opts.formatId ? { selectedFormatId: opts.formatId } : {}), ...opts.choices };
     await chatRef.current.sendMessage(
       { text: t, metadata: { createdAt: new Date().toISOString() } },
       Object.keys(body).length ? { body } : undefined,
     );
-  }, []);
+  }, [turn]);
 
   /** A quick link: a hidden user message that names its key, so the server runs that action on the post. */
   const sendQuickLink = useCallback(async (key: string, prompt: string) => {
@@ -369,7 +370,7 @@ export function useChatSession({
     if (dropsOnRetry(lastErrorRef.current)) {
       current.setMessages((ms) => ms.filter((m) => m.id !== lastUser.id));
       current.clearError();
-      await send(text);
+      await send(text, { choices: turn.retryChoices(lastUser.id) ?? undefined });
       return;
     }
     const req = retryRequest(current.messages);
@@ -378,13 +379,16 @@ export function useChatSession({
     setNotice(null);
     current.clearError();
     const ctx = docContext.current;
+    // The retry carries what the original went out with (format, post version, web search, option pick); after a reload
+    // this page remembers nothing, and the stored message's pick and the open post stand in.
+    const choices = turn.retryChoices(req.message.id);
     // Sending with the message's own id replaces it and drops everything after it, so the failed reply leaves the list
     // at once; the message keeps its id, parts and metadata.
     await current.sendMessage(
       { role: "user", parts: req.message.parts, metadata: req.message.metadata, messageId: req.message.id } as never,
-      { body: { ...req.body, ...(ctx ? { documentContext: ctx } : {}) } },
+      { body: choices ?? { ...req.body, ...(ctx ? { documentContext: ctx } : {}) } },
     );
-  }, [send]);
+  }, [send, turn]);
 
   const err = chat.error;
   const conflict = err instanceof ChatTurnActiveError || err instanceof ChatTurnCompleteError;

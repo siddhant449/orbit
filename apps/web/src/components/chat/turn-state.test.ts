@@ -28,6 +28,31 @@ describe("TurnState.prepare", () => {
   });
 });
 
+describe("TurnState.retryChoices", () => {
+  it("remembers a message's own choices, so a retry sends them again whatever the composer says by then", () => {
+    const turn = new TurnState(null);
+    turn.update({ selectedKnowledgeBaseIds: ["k1"], selectedWritingStyleId: "v1", webSearchEnabled: false });
+    const body = { selectedFormatId: "story-arc", documentContext: { id: "d1", version: 3 } };
+    turn.prepare({ id: "chat_1", messages: [user("m1", "Write it")], body });
+    // Later the user flips web search on and picks another knowledge base.
+    turn.update({ selectedKnowledgeBaseIds: ["k2"], selectedWritingStyleId: "v1", webSearchEnabled: true });
+    expect(turn.retryChoices("m1")).toEqual({
+      selectedKnowledgeBaseIds: ["k1"],
+      selectedWritingStyleId: "v1",
+      webSearchEnabled: false,
+      selectedFormatId: "story-arc",
+      documentContext: { id: "d1", version: 3 },
+    });
+    // Sending that body again records the same choices.
+    turn.prepare({ id: "chat_1", messages: [user("m1", "Write it")], body: turn.retryChoices("m1")! });
+    expect(turn.retryChoices("m1")).toMatchObject({ selectedFormatId: "story-arc", webSearchEnabled: false });
+  });
+
+  it("knows nothing about a message it did not send", () => {
+    expect(new TurnState(null).retryChoices("m9")).toBeNull();
+  });
+});
+
 describe("handleTurnActive (409 chat_turn_active)", () => {
   it("drops a second send refused while another message's turn runs, and hands its text back", () => {
     const turn = new TurnState(null);
