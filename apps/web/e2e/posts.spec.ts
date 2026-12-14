@@ -131,7 +131,10 @@ test("board, list and calendar show the real post and honest empty columns", asy
 
   // Keyboard: the grid is one tab stop; arrows move to an open slot later this week, Enter plans a post there.
   await page.setViewportSize({ width: 1440, height: 900 });
+  const thisWeek = await page.getByRole("grid").getAttribute("aria-label");
   await page.getByRole("button", { name: "Next week" }).click();
+  // Wait for next week's grid: focusing a slot of the outgoing week loses focus when the new week replaces it.
+  await expect(page.getByRole("grid")).not.toHaveAttribute("aria-label", thisWeek!);
   const first = grid.locator('[data-slot][tabindex="0"]');
   await first.focus();
   await page.keyboard.press("ArrowRight");
