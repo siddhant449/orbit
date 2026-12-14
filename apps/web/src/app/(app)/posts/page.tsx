@@ -1,5 +1,6 @@
 import { listCarousels, listPosts } from "@brandloop/db";
 import { getAccount } from "@/lib/account";
+import { featureFlags } from "@/lib/features";
 import { EmptyState, PageBody, PageHeader } from "@/components/page";
 import { PostsScreen } from "@/components/posts/posts-screen";
 import { CLIENT_TEXT_MAX, clipText, safeTimeZone, type PostRow } from "@/components/posts/posts-view";
@@ -49,6 +50,7 @@ export default async function Page() {
       total={total + carousels.length}
       timeZone={safeTimeZone(profile.timezone)}
       nowISO={new Date().toISOString()}
+      linkedin={featureFlags().linkedin}
     />
   );
 }

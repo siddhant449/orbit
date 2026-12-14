@@ -74,16 +74,18 @@ export type BoardColumn = { id: ColumnId; label: string; posts: PostRow[] };
 
 /**
  * Columns follow what the data can say today: `DocumentStatus` has only DRAFT, so Draft holds every post and All posts
- * mirrors it. Ideas, Scheduled and Published have no status behind them yet and stay empty.
+ * mirrors it. Ideas, Scheduled and Published have no status behind them yet and stay empty; Scheduled and Published are left out until LinkedIn is available.
  */
-export function boardColumns(posts: PostRow[]): BoardColumn[] {
-  return [
+export function boardColumns(posts: PostRow[], linkedin = false): BoardColumn[] {
+  const columns: BoardColumn[] = [
     { id: "all", label: "All posts", posts },
     { id: "ideas", label: "Ideas", posts: [] },
     { id: "draft", label: "Draft", posts: posts.filter((p) => p.status === "DRAFT") },
     { id: "scheduled", label: "Scheduled", posts: [] },
     { id: "published", label: "Published", posts: [] },
   ];
+  // Scheduled and Published only mean something once LinkedIn publishing is available (lib/features.ts).
+  return linkedin ? columns : columns.filter((c) => c.id !== "scheduled" && c.id !== "published");
 }
 
 /* ------------------------------------------------------------------ Calendar */

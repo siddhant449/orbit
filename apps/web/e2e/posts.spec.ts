@@ -78,9 +78,11 @@ test("board, list and calendar show the real post and honest empty columns", asy
   // All posts mirrors Draft today, so its cards carry a status chip.
   const all = page.getByRole("region", { name: "Board columns" }).getByRole("region", { name: /^All posts/ });
   await expect(all.locator(`${href()} .rounded-pill`)).toHaveText("Draft");
-  await expect(page.getByText("Scheduling arrives with LinkedIn publishing.", { exact: false })).toBeVisible();
-  await expect(page.getByText("Nothing published yet")).toBeVisible();
-  await expect(page.getByRole("button", { name: "All labels" })).toHaveAttribute("aria-disabled", "true");
+  // LinkedIn is not available, so no Scheduled or Published column and no labels filter.
+  await expect(page.getByRole("region", { name: /^Scheduled/ })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: /^Published/ })).toHaveCount(0);
+  await expect(page.getByText("Nothing published yet")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "All labels" })).toHaveCount(0);
   await expectNoHorizontalScroll(page);
   await both(page);
   await captureSet(page, "posts-board");

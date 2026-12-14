@@ -67,14 +67,15 @@ export function HomeCards({
         <OpenPill className="h-8 md:hidden" />
       </Link>
 
-      <div className={card} style={rise(1)}>
+      <Link href="/activities" className={cn(card, "orbit-panel--interactive")} style={rise(1)}>
         <span className="flex min-w-0 flex-col gap-1 md:flex-1 md:gap-3">
           <Label>Activities</Label>
           <span className="text-[15px] font-medium leading-snug text-text md:text-[14px] md:font-normal md:text-text-soft">
-            Daily goals arrive with Activities
+            Your goals and progress
           </span>
         </span>
-      </div>
+        <OpenPill className="h-8 md:hidden" />
+      </Link>
 
       <Link
         href="/strategy"

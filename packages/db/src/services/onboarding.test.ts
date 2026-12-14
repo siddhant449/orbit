@@ -191,9 +191,14 @@ describe("strategy draft and confirm", () => {
 
 describe("getting started checklist", () => {
   it("derives done from real counts; sprint and LinkedIn are never auto-done", () => {
-    const items = deriveChecklist({ documents: 1, knowledge: 0, templateSaves: 2 });
+    const items = deriveChecklist({ documents: 1, knowledge: 0, templateSaves: 2, linkedinAvailable: true });
     expect(items.map((i) => [i.id, i.done])).toEqual([["first-post", true], ["knowledge", false], ["template", true], ["sprint", false], ["linkedin", false]]);
     expect(items.find((i) => i.id === "linkedin")?.comingSoon).toBe(true);
+  });
+
+  it("leaves the LinkedIn step out while LinkedIn is not available", () => {
+    const items = deriveChecklist({ documents: 0, knowledge: 0, templateSaves: 0 });
+    expect(items.map((i) => i.id)).toEqual(["first-post", "knowledge", "template", "sprint"]);
   });
 
   it("shows only after finishing, and not once dismissed", async () => {

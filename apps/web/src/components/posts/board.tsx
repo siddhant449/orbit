@@ -33,8 +33,8 @@ const rise = (i: number) => ({ "--rise-delay": `${i * 120}ms` }) as CSSPropertie
  * Board (p08 / p21): 272 px columns, 16 px apart, scrolling sideways inside the board only. Every card is a draft, so
  * cards don't drag: there is no saved status to move them to until scheduling and ideas exist.
  */
-export function Board({ posts, now, filtered }: { posts: PostRow[]; now: Date; filtered: boolean }) {
-  const columns = boardColumns(posts);
+export function Board({ posts, now, filtered, linkedin = false }: { posts: PostRow[]; now: Date; filtered: boolean; linkedin?: boolean }) {
+  const columns = boardColumns(posts, linkedin);
   return (
     <div
       role="region"

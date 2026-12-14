@@ -885,12 +885,6 @@ function TemplatePicker({ value, kit, onChange }: { value: TemplateId; kit: Kit;
           />
         ))}
       </div>
-      <span
-        role="img"
-        aria-label="Custom template: arrives with brand kits"
-        title="Custom template: arrives with brand kits"
-        className="block aspect-[4/5] rounded-[8px] border border-dashed border-line-hover bg-panel"
-      />
     </div>
   );
 }

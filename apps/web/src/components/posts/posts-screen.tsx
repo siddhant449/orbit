@@ -31,11 +31,14 @@ export function PostsScreen({
   total,
   timeZone,
   nowISO,
+  linkedin = false,
 }: {
   posts: PostRow[];
   total: number;
   timeZone: string;
   nowISO: string;
+  /** LinkedIn publishing is available: shows the Scheduled and Published columns and the labels filter. */
+  linkedin?: boolean;
 }) {
   const params = useSearchParams();
   const view = parseView(params.get("view") ?? undefined);
@@ -102,7 +105,7 @@ export function PostsScreen({
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <span className="mr-1.5 text-[12px] text-text-3">{gmtLabel(timeZone, new Date(`${days[3]!.iso}T12:00:00Z`))}</span>
-            <LabelsPill className="min-h-9" />
+            {linkedin && <LabelsPill className="min-h-9" />}
             <NewPostLink className="min-h-9 px-4" />
           </div>
         </header>
@@ -115,7 +118,7 @@ export function PostsScreen({
             <div className="flex flex-wrap items-center gap-2.5">
               {segmented}
               {search}
-              <LabelsPill />
+              {linkedin && <LabelsPill />}
             </div>
           </div>
           <NewPostLink />
@@ -129,7 +132,7 @@ export function PostsScreen({
         </p>
       )}
 
-      {view === "board" && <Board posts={shown} now={now} filtered={filtered} />}
+      {view === "board" && <Board posts={shown} now={now} filtered={filtered} linkedin={linkedin} />}
       {view === "list" && <List posts={shown} now={now} timeZone={timeZone} filtered={filtered} />}
       {view === "calendar" && (
         <Calendar
