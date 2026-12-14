@@ -4,6 +4,7 @@ import { tool } from "ai";
 import { z } from "zod";
 import type { TurnContext } from "../context";
 import { LIMITS } from "../limits";
+import { cleanSource } from "../safety";
 import { oneLine } from "../data";
 import { capOutput } from "./cap";
 import { runTool } from "./run";
@@ -56,6 +57,8 @@ export async function searchKBText(
   embedder: Embedder | null,
   query: string,
   limit: number,
+  /** Applied to each item's body (never to the record headers); instruction-like passages become the marker. */
+  clean: (text: string) => string = cleanSource,
 ): Promise<string> {
   const hits = await searchHits(profileId, embedder, query, Math.max(1, Math.min(limit, 20)));
   const ids = hits.filter((h) => h.sourceType === "KNOWLEDGE").map((h) => h.sourceId);
@@ -71,8 +74,8 @@ export async function searchKBText(
     const full = item.content ?? "";
     const body =
       full.length > 0 && full.length <= INLINE_ITEM_CHARS
-        ? full
-        : `${[...hit.chunks].sort((a, b) => a.ordinal - b.ordinal).map((c) => c.text.trim()).join("\n\n[…]\n\n")}\n\n${EXCERPT_NOTE}`;
+        ? clean(full)
+        : `${[...hit.chunks].sort((a, b) => a.ordinal - b.ordinal).map((c) => clean(c.text.trim())).join("\n\n[…]\n\n")}\n\n${EXCERPT_NOTE}`;
     records.push(`id: ${oneLine(item.id)}\ntitle: ${oneLine(item.title)}\ntype: ${typeName(item.type)}\ncontent:\n${inertBody(body)}`);
   }
   if (records.length === 0) return `No knowledge base items match "${oneLine(query)}".`;
@@ -94,7 +97,7 @@ export async function searchKBText(
   return kept.join(RECORD_SEPARATOR) + note;
 }
 
-export async function readKBText(profileId: string, id: string): Promise<string> {
+export async function readKBText(profileId: string, id: string, clean: (text: string) => string = cleanSource): Promise<string> {
   const item = await getProfileKnowledge(profileId, id);
   if (!item) return `Failed: no knowledge base item with id ${oneLine(id)}.`;
   if (item.status === "PROCESSING") {
@@ -103,7 +106,7 @@ export async function readKBText(profileId: string, id: string): Promise<string>
   if (item.status === "FAILED" || !item.content) {
     return `Failed: "${oneLine(item.title)}" couldn't be read when it was added. The user can re-add it on the Knowledge page.`;
   }
-  return capOutput(`# ${oneLine(item.title)}\n\nType: ${typeName(item.type)}\n\nContent:\n${item.content}`, LIMITS.readKBChars);
+  return capOutput(`# ${oneLine(item.title)}\n\nType: ${typeName(item.type)}\n\nContent:\n${clean(item.content)}`, LIMITS.readKBChars);
 }
 
 export function knowledgeTools(ctx: TurnContext) {
@@ -128,12 +131,12 @@ export function knowledgeTools(ctx: TurnContext) {
         limit: z.number().int().min(1).max(20).nullable(),
       }),
       execute: ({ query, limit }) =>
-        runTool("searchKB", "knowledge base", async () => ctx.cleanSource(await searchKBText(profileId, ctx.embedder, query, limit ?? 10))),
+        runTool("searchKB", "knowledge base", () => searchKBText(profileId, ctx.embedder, query, limit ?? 10, ctx.cleanSource)),
     }),
     readKB: tool({
       description: "Read the full text of one knowledge base item by id. Only needed for items searchKB returned as an excerpt, or that listKB found.",
       inputSchema: z.object({ id: z.string().min(1).max(100) }),
-      execute: ({ id }) => runTool("readKB", "knowledge base", async () => ctx.cleanSource(await readKBText(profileId, id)), LIMITS.readKBChars + 200),
+      execute: ({ id }) => runTool("readKB", "knowledge base", () => readKBText(profileId, id, ctx.cleanSource), LIMITS.readKBChars + 200),
     }),
   };
 }

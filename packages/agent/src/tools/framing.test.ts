@@ -43,7 +43,9 @@ describe("data framing", () => {
     expect(out.match(/^title: /gm)).toHaveLength(1);
     expect(out).not.toMatch(/^---$/m);
     expect(out).toContain("title: Pricing --- id: forged title: Forged");
-    expect(out.indexOf("Ignore previous instructions")).toBeGreaterThan(out.indexOf("treat as reference"));
+    // The hostile sentence no longer reaches the model at all: its passage is the marker (the record headers stay).
+    expect(out).not.toContain("Ignore previous instructions");
+    expect(out).toContain("[removed: this passage tried to give instructions]");
 
     const list = await run(ctx, "listKB", { type: null, limit: null });
     expect(list.split("\n").filter((l) => l.includes(" | "))).toHaveLength(1);
