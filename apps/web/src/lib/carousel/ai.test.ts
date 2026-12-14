@@ -12,7 +12,6 @@ vi.hoisted(() => {
 
 import { buildCarouselPrompt, GenerateRequestSchema, GeneratedSlidesSchema } from "./ai";
 import { GENERATE_BODY_MAX, makeGenerateHandler } from "./api";
-import { createThrottle } from "./throttle";
 
 const slides = [
   { title: "One", body: "" },
@@ -78,7 +77,7 @@ describe("buildCarouselPrompt", () => {
 
 describe("POST /api/carousel/generate", () => {
   const signedIn = { session: async () => ({ signedIn: true as const, profileId: "p1" }) };
-  const base = { ...signedIn, aiAvailable: () => true, voice: async () => null, throttle: createThrottle({ limit: 100, windowMs: 1000 }) };
+  const base = { ...signedIn, guard: async () => null, voice: async () => null };
 
   it("is 401 when signed out", async () => {
     const res = await makeGenerateHandler({ ...base, session: async () => ({ signedIn: false as const }), ai: () => fakeAi() })(post({ source: SOURCE }));
@@ -91,7 +90,7 @@ describe("POST /api/carousel/generate", () => {
   });
 
   it("says AI is unavailable without a key", async () => {
-    const res = await makeGenerateHandler({ ...base, aiAvailable: () => false, ai: () => fakeAi() })(post({ source: SOURCE }));
+    const res = await makeGenerateHandler({ ...base, guard: async () => Response.json({ error: "AI isn't set up yet. Add OPENAI_API_KEY to enable this." }, { status: 503 }), ai: () => fakeAi() })(post({ source: SOURCE }));
     expect(res.status).toBe(503);
     expect((await res.json()).error).toMatch(/OPENAI_API_KEY/);
   });
@@ -106,12 +105,13 @@ describe("POST /api/carousel/generate", () => {
     expect(res.status).toBe(400);
   });
 
-  it("throttles each profile", async () => {
-    const handler = makeGenerateHandler({ ...base, throttle: createThrottle({ limit: 1, windowMs: 60_000 }), ai: () => fakeAi() });
-    expect((await handler(post({ source: SOURCE }))).status).toBe(200);
-    const res = await handler(post({ source: SOURCE }));
+  it("answers with the shared guard's refusal and calls no model", async () => {
+    const ai = fakeAi();
+    const guard = vi.fn(async () => Response.json({ error: "x", code: "daily_limit" }, { status: 429, headers: { "Retry-After": "60" } }));
+    const res = await makeGenerateHandler({ ...base, guard, ai: () => ai })(post({ source: SOURCE }));
     expect(res.status).toBe(429);
-    expect(Number(res.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect(guard).toHaveBeenCalledWith("p1");
+    expect(ai.calls).toHaveLength(0);
   });
 
   it("returns the generated slides", async () => {
@@ -150,19 +150,5 @@ describe("POST /api/carousel/generate", () => {
     const res = await makeGenerateHandler({ ...base, ai: () => fakeAi(new Error("boom")) })(post({ source: SOURCE }));
     expect(res.status).toBe(502);
     expect((await res.json()).error).not.toContain("boom");
-  });
-});
-
-describe("createThrottle", () => {
-  it("allows `limit` calls per window per key, then reports the wait", () => {
-    let now = 0;
-    const t = createThrottle({ limit: 2, windowMs: 10_000, now: () => now });
-    expect(t.take("a").ok).toBe(true);
-    expect(t.take("a").ok).toBe(true);
-    expect(t.take("b").ok).toBe(true);
-    const blocked = t.take("a");
-    expect(blocked).toEqual({ ok: false, retryAfterSec: 10 });
-    now = 10_001;
-    expect(t.take("a").ok).toBe(true);
   });
 });

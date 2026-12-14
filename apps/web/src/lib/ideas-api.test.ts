@@ -19,7 +19,8 @@ import { postIdeasHandler } from "./ideas-api";
 
 // The shared database is slow while other worktrees run their suites.
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
-import { createRateLimiter } from "./rate-limit";
+import { createUsageLimiter, memoryStore } from "@brandloop/ai";
+import { createAiGuard } from "./ai-guard";
 import { AI_UNAVAILABLE_MESSAGE } from "./run-job";
 
 // Not "user_test_": the db package suites (run by other worktrees on the shared database) wipe that prefix wholesale.
@@ -70,8 +71,8 @@ function fakeAi(): AiClient & { prompts: string[] } {
 
 const post = (body: unknown = {}) => new Request("http://test/api/ideas", { method: "POST", body: JSON.stringify(body) });
 const NOW = () => new Date("2026-10-22T10:00:00Z");
-// A roomy limiter for the tests that aren't about throttling (the default one is shared per process).
-const open = createRateLimiter({ limit: 1000, windowMs: 1000 });
+// No guard for the tests that aren't about throttling (the default one shares counters per process).
+const open = async () => null;
 
 beforeAll(async () => {
   await wipe();
@@ -87,21 +88,21 @@ afterEach(() => vi.unstubAllEnvs());
 describe("POST /api/ideas", () => {
   it("needs a profile", async () => {
     env.account = { user: { id: me.userId }, currentProfile: null };
-    const res = await postIdeasHandler(post(), { limiter: open, ai: fakeAi() });
+    const res = await postIdeasHandler(post(), { guard: open, ai: fakeAi() });
     expect(res.status).toBe(400);
   });
 
   it("returns 503 with the setup message when no key is configured and mock mode is off", async () => {
     vi.stubEnv("OPENAI_API_KEY", "");
     vi.stubEnv("AI_MOCK_MODEL", "");
-    const res = await postIdeasHandler(post(), { limiter: open });
+    const res = await postIdeasHandler(post(), { guard: open });
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: AI_UNAVAILABLE_MESSAGE });
   });
 
   it("generates the requested number of ideas for the week, from an empty profile", async () => {
     const ai = fakeAi();
-    const res = await postIdeasHandler(post({ count: 3 }), { limiter: open, ai, now: NOW });
+    const res = await postIdeasHandler(post({ count: 3 }), { guard: open, ai, now: NOW });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.weekOf).toBe("2026-10-19");
@@ -131,7 +132,7 @@ describe("POST /api/ideas", () => {
     await createDocumentForChat(me.profileId, chatId, { title: "Bakery lessons", text: "What flour taught me about churn" });
 
     const ai = fakeAi();
-    const res = await postIdeasHandler(post({ count: 5 }), { limiter: open, ai, now: NOW });
+    const res = await postIdeasHandler(post({ count: 5 }), { guard: open, ai, now: NOW });
     const body = await res.json();
     expect(body.ideas).toHaveLength(5);
     expect(body.basis).toMatchObject({ strategy: true, recentDrafts: 1 });
@@ -151,7 +152,7 @@ describe("POST /api/ideas", () => {
         throw new Error("The model declined this request.");
       },
     };
-    const res = await postIdeasHandler(post(), { limiter: open, ai });
+    const res = await postIdeasHandler(post(), { guard: open, ai });
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual({ error: "Orbit couldn't generate ideas this time. Try again." });
   });
@@ -159,7 +160,7 @@ describe("POST /api/ideas", () => {
   it("uses the scripted ideas in mock mode without a key", async () => {
     vi.stubEnv("OPENAI_API_KEY", "");
     vi.stubEnv("AI_MOCK_MODEL", "1");
-    const res = await postIdeasHandler(post({ count: 3 }), { limiter: open, now: NOW });
+    const res = await postIdeasHandler(post({ count: 3 }), { guard: open, now: NOW });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.ideas).toHaveLength(3);
@@ -168,24 +169,24 @@ describe("POST /api/ideas", () => {
 
   it("sends previously shown ideas to the model to avoid", async () => {
     const ai = fakeAi();
-    await postIdeasHandler(post({ count: 3, previous: [{ title: "MVP versus POC", hook: "Most founders build a POC" }] }), { limiter: open, ai });
+    await postIdeasHandler(post({ count: 3, previous: [{ title: "MVP versus POC", hook: "Most founders build a POC" }] }), { guard: open, ai });
     expect(ai.prompts[0]).toContain("<previous_ideas>");
     expect(ai.prompts[0]).toContain("MVP versus POC");
   });
 
   it("refuses a body over 2 KB before parsing it", async () => {
-    const res = await postIdeasHandler(post({ count: 3, pad: "x".repeat(3000) }), { limiter: open, ai: fakeAi() });
+    const res = await postIdeasHandler(post({ count: 3, pad: "x".repeat(3000) }), { guard: open, ai: fakeAi() });
     expect(res.status).toBe(413);
   });
 
   it("throttles each profile", async () => {
-    const limiter = createRateLimiter({ limit: 2, windowMs: 60_000 });
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    const guard = createAiGuard(createUsageLimiter({ store: memoryStore(), failClosed: false }));
     const ai = fakeAi();
-    expect((await postIdeasHandler(post(), { ai, limiter })).status).toBe(200);
-    expect((await postIdeasHandler(post(), { ai, limiter })).status).toBe(200);
-    const res = await postIdeasHandler(post(), { ai, limiter });
+    for (let i = 0; i < 6; i++) expect((await postIdeasHandler(post(), { ai, guard })).status).toBe(200);
+    const res = await postIdeasHandler(post(), { ai, guard });
     expect(res.status).toBe(429);
     expect(res.headers.get("retry-after")).toMatch(/^\d+$/);
-    expect(ai.prompts).toHaveLength(2);
+    expect(ai.prompts).toHaveLength(6);
   });
 });
