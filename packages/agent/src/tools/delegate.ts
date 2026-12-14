@@ -11,7 +11,8 @@ import { missingNeeds } from "../library/pick";
 import { autoPickTemplate } from "./templates";
 import { lintPost, type Violation } from "../writing/lint";
 import { renderBrief, BRIEF_CHARS } from "../research/brief";
-import { polishDraft, polishSummary, polishText } from "../writing/polish";
+import { polishDraft, polishSummary, polishText, repairClaims, type PolishCommon } from "../writing/polish";
+import { claimsMaterial, CLAIMS_NOT_CHECKED_LINE, reviewClaims, type UnsupportedClaim } from "../specialists/claims";
 import { renderBlocks, renderSourcesBlock } from "../writing/render";
 import { acceptOverrides, resolveRules, type TurnOverrides } from "../writing/rules";
 import { stampEnvelope, type FinalReview, type HandoffEnvelope, type PostWriting } from "../specialists/envelope";
@@ -66,6 +67,50 @@ function briefFor(input: WritingInput, personal: "allowed" | "none", accepted: P
   return lines.join("\n\n");
 }
 
+/** What the claims gate decided about a polished draft. */
+type ClaimsGate = { payload: PostWriting; questions: string[]; notChecked: boolean };
+
+const claimQuestion = (c: UnsupportedClaim) => `I couldn't verify "${c.text.slice(0, 140)}". What is the real fact? Or say "write it without personal details".`;
+
+/**
+ * The claims reviewer (spec B3): review the draft against user-sourced material; on unsupported claims one repair and
+ * one more review; still unsupported means no post (needs-user-input, naming each claim). Reviewer down: the
+ * deterministic number and date check decides, and a clean draft goes through with a note.
+ */
+async function claimsGate(
+  ctx: TurnContext,
+  input: {
+    payload: PostWriting;
+    grounding: Awaited<ReturnType<typeof buildGrounding>>;
+    common: PolishCommon;
+    remaining: Violation[];
+    abortSignal: AbortSignal | undefined;
+  },
+): Promise<ClaimsGate> {
+  let payload = input.payload;
+  const material = claimsMaterial(input.grounding, ctx.userTexts);
+  let review = await reviewClaims(ctx.ai, { text: payload.draft, material, abortSignal: input.abortSignal });
+  if (review.status === "unsupported") {
+    const repaired = await repairClaims(ctx.ai, { ...input.common, text: payload.draft, blocks: payload.blocks, document: { id: "new", title: payload.title, version: 0 } }, review.claims);
+    if (repaired) {
+      payload = { ...payload, draft: repaired.text, hook: (repaired.text.split(/\n\s*\n/)[0] ?? repaired.text).slice(0, 200), ...(repaired.blocks ? { blocks: repaired.blocks } : {}) };
+      review = await reviewClaims(ctx.ai, { text: payload.draft, material, abortSignal: input.abortSignal });
+    }
+  }
+  const ask = (questions: string[]): ClaimsGate => ({
+    payload: { ...payload, readiness: "needs-user-input", draft: "", blocks: [], hook: "", missingFacts: questions.slice(0, 5), suggestions: [], clarifyingQuestion: questions[0] ?? null },
+    questions: questions.slice(0, 5),
+    notChecked: false,
+  });
+  if (review.status === "unsupported") return ask(review.claims.map(claimQuestion));
+  if (review.status === "unavailable") {
+    const hard = input.remaining.filter((v) => v.level === "hard" && (v.id === "number-provenance" || v.id === "date-provenance"));
+    if (hard.length > 0) return ask(hard.map((v) => `${v.detail}. What is the real fact?`));
+    return { payload, questions: [], notChecked: true };
+  }
+  return { payload, questions: [], notChecked: false };
+}
+
 const MAX_FINDINGS = 8;
 const describeViolation = (v: Violation) => `Rule check (${v.level}): ${v.detail}`;
 
@@ -104,7 +149,7 @@ export async function delegateWritingRun(
     const research = ctx.research.brief;
     // A post that uses research ends with a Sources line, so links in that last block are expected (design §6.1, user decision).
     if (research && research.items.length > 0) grounding.rules.hard.sourcesInPost = true;
-    const facts = provenanceText(grounding, input.request);
+    const facts = provenanceText(grounding, ctx.userTexts);
     const evidence = gatherEvidence({ facts, topic: input.request, hasKnowledge: grounding.knowledge.length > 0, hasResearch: Boolean(research && research.items.length > 0) });
     // A template the user named (composer pick, or an explicit ask the orchestrator resolved) is used as asked; otherwise the server picks one.
     const pinned = ctx.selections.formatId ?? input.templateSlug ?? null;
@@ -162,7 +207,7 @@ export async function delegateWritingRun(
     if (payload.readiness === "ready" && payload.draft) {
       const lintCtx = {
         postType: payload.postType ?? null,
-        groundingText: provenanceText(grounding, input.request),
+        groundingText: provenanceText(grounding, ctx.userTexts),
         researchDates: research ? research.items.flatMap((i) => [i.published, i.eventDate]).filter((d): d is string => Boolean(d)) : null,
         personalDetails: personal,
         expectList: format.source === "picked" && planHasList(format.plan) && !forbidLists,
@@ -183,6 +228,19 @@ export async function delegateWritingRun(
       if (polished.log.mechanical.length + polished.log.lastResort.length > 0 || polished.log.modelRepair.attempted) {
         console.info(`[agent] polish: ${polished.log.mechanical.length} mechanical, model repair ${polished.log.modelRepair.attempted ? "yes" : "no"}, ${polished.log.lastResort.length} last resort, ${Date.now() - started} ms, ${polished.log.remaining.length} remaining`);
       }
+      const claims = await claimsGate(ctx, {
+        payload,
+        grounding,
+        common,
+        remaining: polished.log.remaining,
+        abortSignal,
+      });
+      payload = claims.payload;
+      if (claims.questions.length > 0) {
+        output.missingInput = claims.questions;
+        output.parentAction = "ask-user";
+      }
+      if (claims.notChecked) extra.push(CLAIMS_NOT_CHECKED_LINE);
       extra.push(...polished.log.remaining.sort((a, b) => Number(b.level === "hard") - Number(a.level === "hard")).slice(0, 3).map(describeViolation));
     }
     extra.push(...grounding.rules.dropped.map((d) => `Style rule left out: ${d.text} (${d.reason})`));

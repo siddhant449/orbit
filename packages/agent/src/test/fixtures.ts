@@ -61,6 +61,7 @@ export async function testContext(over: Partial<TurnContext> = {}): Promise<Turn
     runId: "run_test",
     requestMessageId: "msg_test",
     userText: "",
+    userTexts: [],
     taskId: "task_test",
     ai: fakeAi(),
     embedder: fakeEmbedder(),

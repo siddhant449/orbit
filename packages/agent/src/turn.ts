@@ -567,6 +567,10 @@ export async function runChatTurn(
     const optionPick = body.optionPick ?? (body.uiAction || body.quickLinkKey ? null : resolveTypedPick(stored, requestMessageId, userText));
     const pickedAngle = resolveOptionPick(stored, optionPick);
 
+    // The user's own words in this chat so far (this message last): what the claims reviewer may treat as supported.
+    const earlier = stored.filter((m) => m.role === "user" && m.id !== requestMessageId).slice(-29).map((m) => textOf(m.parts as Part[]));
+    const userTexts = [...earlier, userText].filter((t) => t.trim());
+
     const ctx: TurnContext = {
       profileId,
       userId,
@@ -574,6 +578,7 @@ export async function runChatTurn(
       runId,
       requestMessageId,
       userText,
+      userTexts,
       // Continue the active task's id, so tools and the ledger agree on it.
       taskId: prevTask?.status === "active" ? prevTask.taskId : newId(),
       ai: metered.ai,

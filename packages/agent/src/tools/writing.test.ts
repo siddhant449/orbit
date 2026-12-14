@@ -30,6 +30,9 @@ const model = (over: Record<string, unknown> = {}, blocks: WriterBlock[] = BLOCK
   payload: { readiness: "ready", title: "First hire", postType: "framework", blocks, facts: [], missingFacts: [], clarifyingQuestion: null, ...over },
 });
 
+/** A fake client that answers the claims reviewer with "nothing unsupported" and everything else with `other`. */
+const reviewedAi = (other: unknown) => fakeAi((c: { system: string }) => (c.system.includes("You check a LinkedIn post for claims") ? { claims: [] } : other));
+
 const run = async (input: Partial<Parameters<typeof delegateWritingRun>[1]> = {}) =>
   (await delegateWritingRun(ctx, { request: "Write a post about hiring a first engineer for founders.", ...input }, "call_w")) as HandoffEnvelope<PostWriting>;
 
@@ -46,7 +49,7 @@ describe("delegateWriting (writer v2)", () => {
 
   it("ignores a model override the user did not ask for, and honours one they did", async () => {
     await upsertMemory(ctx.profileId, "writing/rules", "- No emojis", "USER");
-    const ai = fakeAi(model());
+    const ai = reviewedAi(model());
     ctx.ai = ai;
     ctx.userText = "draft it";
     await run({ overrides: { allowEmoji: true, allowHashtags: null, allowDashes: null, allowPostscript: null, allowLinks: null } });
@@ -54,8 +57,9 @@ describe("delegateWriting (writer v2)", () => {
     expect(ai.calls[0]!.prompt).not.toMatch(/this turn the user asked to allow/i);
     ctx.userText = "draft it and add a couple of emojis this time";
     await run({ overrides: { allowEmoji: true, allowHashtags: null, allowDashes: null, allowPostscript: null, allowLinks: null } });
-    expect(ai.calls[1]!.prompt).toMatch(/this turn the user asked to allow: emoji/i);
-    expect(ai.calls[1]!.prompt).not.toContain("No emoji.");
+    const writes = ai.calls.filter((c) => !c.system.includes("You check a LinkedIn post"));
+    expect(writes[1]!.prompt).toMatch(/this turn the user asked to allow: emoji/i);
+    expect(writes[1]!.prompt).not.toContain("No emoji.");
   });
 
   it("flags an unsupported number and a first-person claim in the findings", async () => {
@@ -66,8 +70,10 @@ describe("delegateWriting (writer v2)", () => {
     expect(findings).toMatch(/personal experience/i);
   });
 
-  it("accepts numbers the request supplies", async () => {
-    ctx.ai = fakeAi(model({}, [{ kind: "hook", lines: ["Churn fell by 37%."] }, { kind: "prose", lines: ["It took 90 days."] }]));
+  it("accepts numbers the user's message supplies", async () => {
+    ctx.ai = reviewedAi(model({}, [{ kind: "hook", lines: ["Churn fell by 37%."] }, { kind: "prose", lines: ["It took 90 days."] }]));
+    // The user's own message is the material; the orchestrator's request is not.
+    ctx.userTexts = ["Write a post about how churn fell by 37% in 90 days after the onboarding rewrite."];
     const out = await run({ request: "Write a post about how churn fell by 37% in 90 days after the onboarding rewrite." });
     expect(out.findings.join("\n")).not.toMatch(/Not in the request/);
   });
@@ -127,10 +133,11 @@ describe("delegateWriting (writer v2)", () => {
   });
 
   it("makes no repair call when the draft is clean", async () => {
-    const ai = fakeAi(model());
+    const ai = reviewedAi(model());
     ctx.ai = ai;
     const out = await run();
-    expect(ai.calls).toHaveLength(1);
+    expect(ai.calls).toHaveLength(2); // the writer and the claims review
+    expect(ai.calls.some((c) => c.system.includes("You repair"))).toBe(false);
     expect(out.findings.some((f) => f.startsWith("Polished"))).toBe(false);
   });
 });

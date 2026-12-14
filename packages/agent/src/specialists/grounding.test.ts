@@ -135,7 +135,7 @@ describe("renderGrounding", () => {
     expect(g.examples).toContain("OWN-POST-ALPHA");
     expect(renderGrounding(g)).toContain("<examples>");
     // The examples never count as provenance for facts.
-    expect(provenanceText(g, "req")).not.toContain("OWN-POST-ALPHA");
+    expect(provenanceText(g, ["req"])).not.toContain("OWN-POST-ALPHA");
     const preset = await prisma.voiceStyle.create({ data: { profileId: null, kind: "PRESET", slug: `t-${Date.now()}`, name: "Preset", guide: "## Rhythm\nPreset" } });
     const gp = await buildGrounding({ profileId: p, request: "x", knowledgeIds: [], writingStyleId: preset.id, embedder: null });
     expect(gp.examples).toBe("");

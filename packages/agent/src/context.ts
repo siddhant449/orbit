@@ -26,6 +26,8 @@ export type TurnContext = {
   requestMessageId: string;
   /** The user's own words in this turn. Only this text can unlock a one-turn rule override; tool output never does. */
   userText: string;
+  /** The user messages of the active task, newest last; the user-sourced material the claims reviewer and the number lint may rely on. */
+  userTexts: string[];
   taskId: string;
   ai: AiClient;
   embedder: Embedder | null;

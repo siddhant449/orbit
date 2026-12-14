@@ -315,7 +315,9 @@ describe("updateDocument", () => {
     const d = await openPost();
     ctx.documentContext = { id: d.id, version: 1 };
     let n = 0;
-    ctx.ai = fakeAi(() => ({ text: `Edit ${++n}`, changeSummary: "s", unmetRequirements: [] }));
+    // Words, not digits: an invented number in an edit is now a lint violation (the reviewer's own calls get no count).
+    const words = ["alpha", "bravo"];
+    ctx.ai = fakeAi((c: { system: string }) => (c.system.includes("You check a LinkedIn post") ? { claims: [] } : { text: `Edit ${words[n++]}`, changeSummary: "s", unmetRequirements: [] }));
     expect(await run(ctx, "updateDocument", edit)).toMatchObject({ version: 2 });
     expect(await run(ctx, "updateDocument", edit)).toMatchObject({ version: 3 });
   });
@@ -395,6 +397,52 @@ describe("proposeDocumentEdits", () => {
     await openPost("Same line.\n\nSame line.");
     ctx.ai = fakeAi({ replacement: "x" });
     expect(await run(ctx, "proposeDocumentEdits", { instruction: "Punchier", targetText: "Same line." })).toMatch(/^Failed: .*2 times/);
+  });
+});
+
+const reviewSays = (claims: { text: string; kind: string; supported: boolean }[], other: unknown) => (c: { system: string }) =>
+  c.system.includes("You check a LinkedIn post for claims") ? { claims } : other;
+const DANA = [{ text: "said Dana Reyes", kind: "quote", supported: false }];
+
+describe("claims on edits (spec B3)", () => {
+  const edited = { text: 'Old hook that goes on and on.\n\n"Orbit doubled our pipeline," said Dana Reyes.', changeSummary: "Added a quote", unmetRequirements: [] };
+
+  it("refuses an edit that adds an unsupported claim, names it, and leaves the post unchanged", async () => {
+    const d = await openPost();
+    ctx.ai = fakeAi(reviewSays(DANA, edited));
+    const out = await run(ctx, "updateDocument", { ...edit, description: "Add a customer quote", editRequirements: ["Add a quote"] });
+    expect(out as string).toMatch(/^Refused: .*said Dana Reyes/);
+    const stored = (await getDocument(ctx.profileId, d.id))!;
+    expect(stored.version).toBe(1);
+    expect(writer.chunks.filter((c) => c.type === "data-document")).toEqual([]);
+  });
+
+  it("saves an edit whose new sentences are supported", async () => {
+    const d = await openPost();
+    ctx.ai = fakeAi(reviewSays([], { text: "Short hook.\n\nThe body stays the same.", changeSummary: "s", unmetRequirements: [] }));
+    expect(await run(ctx, "updateDocument", edit)).toMatchObject({ success: true, version: 2 });
+    expect((await getDocument(ctx.profileId, d.id))!.version).toBe(2);
+  });
+
+  it("an invented number in an edit is a lint violation: updateDocument lints against the user's material", async () => {
+    await openPost();
+    ctx.ai = fakeAi(reviewSays([], { text: "Churn fell by 37% last year.\n\nThe body stays the same.", changeSummary: "s", unmetRequirements: [] }));
+    expect(await run(ctx, "updateDocument", edit)).toMatch(/^EDIT_REQUIREMENTS_MISSED/);
+  });
+
+  it("a number the user typed in this task is supported material for an edit", async () => {
+    await openPost();
+    ctx.userTexts = ["Churn fell by 37% last year"];
+    ctx.ai = fakeAi(reviewSays([], { text: "Churn fell by 37% last year.\n\nThe body stays the same.", changeSummary: "s", unmetRequirements: [] }));
+    expect(await run(ctx, "updateDocument", edit)).toMatchObject({ success: true });
+  });
+
+  it("proposeDocumentEdits refuses an unsupported replacement and emits no proposal", async () => {
+    await openPost();
+    ctx.ai = fakeAi(reviewSays(DANA, { replacement: '"Orbit doubled our pipeline," said Dana Reyes.' }));
+    const out = await run(ctx, "proposeDocumentEdits", { instruction: "Add a quote", targetText: "Old hook that goes on and on." }, "call_p");
+    expect(typeof out).toBe("string");
+    expect(out as string).toMatch(/^Refused: .*said Dana Reyes/);
   });
 });
 
