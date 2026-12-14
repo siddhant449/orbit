@@ -65,12 +65,14 @@ test("every route: axe dark and light, 390 px, screenshots", async ({ page }) =>
   }
 });
 
-test("hidden routes answer 404", async ({ page }) => {
+test("hidden routes are not found", async ({ page }) => {
   await page.goto("/sign-in");
   await clerk.signIn({ page, emailAddress: email! });
   for (const route of hiddenRoutes) {
-    const res = await page.goto(route);
-    expect(res?.status(), route).toBe(404);
+    // Under (app)/loading.tsx Next has streamed the 200 header before notFound() runs, so the proof is the rendered
+    // not-found page (which Next marks noindex). The route's own page never renders.
+    await page.goto(route);
+    await expect(page.getByText("This page could not be found."), route).toBeVisible();
   }
 });
 
