@@ -58,7 +58,9 @@ export const documentData = (d: DocumentSnapshot) => ({ id: d.id, title: d.title
  * orchestrator. Saves version 1, links the chat, then streams the text as transient 40-character
  * `data-textDelta` parts and finishes with a `data-document` snapshot, inside `data-creating` on/off.
  */
-export async function createDocumentFromHandoff(ctx: TurnContext, input: CreateDocumentInput): Promise<CreateDocumentOutput> {
+export async function createDocumentFromHandoff(ctx: TurnContext, input: CreateDocumentInput, abortSignal?: AbortSignal): Promise<CreateDocumentOutput> {
+  // A stopped turn saves nothing: the check comes before any read or write.
+  abortSignal?.throwIfAborted();
   // Checked first, before streaming, so the panel doesn't flicker into "creating" and the model gets the
   // most useful answer; the transactional create below still catches a post made concurrently.
   const existing = ctx.documentRef.current ?? (await getChatDocument(ctx.profileId, ctx.chatId));
@@ -82,6 +84,8 @@ export async function createDocumentFromHandoff(ctx: TurnContext, input: CreateD
   const blocked = await ctx.screenText?.(payload.data.draft);
   if (blocked) return `Refused: ${blocked}` as never;
 
+  // The screening above can take a while: check again right before the save.
+  abortSignal?.throwIfAborted();
   const title = (input.title.trim() || payload.data.title.trim() || "Untitled post").slice(0, LIMITS.titleChars);
   const write = (chunk: { type: `data-${string}`; id?: string; data: unknown; transient?: boolean }) => ctx.writer?.write(chunk as never);
   write({ type: "data-creating", data: true, transient: true });
@@ -438,7 +442,7 @@ export function documentTools(ctx: TurnContext) {
         kind: z.enum(["text"]),
         specialistHandoffToolCallId: z.string().min(1).max(200),
       }),
-      execute: (input) => createDocumentFromHandoff(ctx, input),
+      execute: (input, { abortSignal }) => createDocumentFromHandoff(ctx, input, abortSignal),
       toModelOutput: ({ output }) => createDocumentModelOutput(output),
     }),
     updateDocument: tool({
