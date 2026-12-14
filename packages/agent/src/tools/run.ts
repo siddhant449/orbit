@@ -1,3 +1,4 @@
+import { isAiLimitError } from "@brandloop/ai";
 import { MemoryVersionConflict } from "@brandloop/db";
 import { frameData, type DataSource } from "../data";
 import { LIMITS } from "../limits";
@@ -5,8 +6,10 @@ import { capOutput } from "./cap";
 
 export const MEMORY_CONFLICT = "Failed: your memory changed while saving. Read it again and retry.";
 
-/** An abort or cancellation: `AbortError` (fetch, an aborted signal, our own) or `TimeoutError` (the turn deadline's `AbortSignal.timeout`). */
+/** An abort or cancellation (or an `AiLimitError`, which must unwind just like one): `AbortError` (fetch, an aborted signal, our own) or `TimeoutError` (the turn deadline's `AbortSignal.timeout`). */
 export function isAbort(err: unknown): boolean {
+  // A budget refusal unwinds the same way: every catch that rethrows aborts lets it reach `tagToolErrors`.
+  if (isAiLimitError(err)) return true;
   if (err instanceof Error || (typeof DOMException !== "undefined" && err instanceof DOMException)) {
     return (err as Error).name === "AbortError" || (err as Error).name === "TimeoutError";
   }

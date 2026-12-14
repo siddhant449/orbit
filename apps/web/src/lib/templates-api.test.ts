@@ -13,7 +13,8 @@ const env = vi.hoisted(() => {
 vi.mock("@/lib/account", () => ({ getAccount: async () => env.account }));
 
 import { ensureAccount, prisma } from "@brandloop/db";
-import { createRateLimiter } from "./rate-limit";
+import { createUsageLimiter, memoryStore } from "@brandloop/ai";
+import { createAiGuard } from "./ai-guard";
 import { deleteTemplateHandler, fromPostHandler, getTemplatesHandler, patchTemplateHandler, postTemplateHandler, setLikedHandler, setSavedHandler } from "./templates-api";
 
 vi.setConfig({ testTimeout: 30_000, hookTimeout: 30_000 });
@@ -139,14 +140,17 @@ describe("own templates, likes and from-post", () => {
       json: async (o: { schema: { parse: (v: unknown) => unknown } }) => o.schema.parse({ title: "T", type: "POST", category: "lesson", skeleton: "I used to [x].", why: "w" }),
       text: async () => "",
     } as never;
-    const limiter = createRateLimiter({ limit: 1, windowMs: 60_000 });
+    vi.stubEnv("OPENAI_API_KEY", "test-key");
+    const shared = createAiGuard(createUsageLimiter({ store: memoryStore(), failClosed: false }));
+    const guard: typeof shared = (p, u, f) => shared(p, u, f, { limit: 1 }); // the real limit is 10; one keeps the test short
     const req = () => new Request("http://t/api/templates/from-post", { method: "POST", body: JSON.stringify({ documentId: doc.id }) });
-    const ok = await fromPostHandler(req(), { ai, limiter });
+    const ok = await fromPostHandler(req(), { ai, guard });
     expect(ok.status).toBe(200);
     expect(((await ok.json()) as { suggestion: { skeleton: string } }).suggestion.skeleton).toContain("[x]");
     expect(await prisma.template.count({ where: { profileId: a.profileId, system: false, title: "T" } })).toBe(0);
-    expect((await fromPostHandler(req(), { ai, limiter })).status).toBe(429);
+    expect((await fromPostHandler(req(), { ai, guard })).status).toBe(429);
     as(b);
-    expect((await fromPostHandler(req(), { ai, limiter: createRateLimiter({ limit: 5, windowMs: 60_000 }) })).status).toBe(404);
+    expect((await fromPostHandler(req(), { ai, guard })).status).toBe(404);
+    vi.unstubAllEnvs();
   });
 });

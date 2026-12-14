@@ -1,12 +1,12 @@
-import { AI_PAUSED_MESSAGE, aiErrorUserMessage, AiUnavailableError, bindUsage, createAiClient, StrategySchema, type AiClient } from "@brandloop/ai";
+import { aiErrorUserMessage, AiUnavailableError, bindUsage, createAiClient, StrategySchema, type AiClient } from "@brandloop/ai";
 import { assignSources, loadIdeaMaterial, scriptedAi, sourceBadge, type IdeaSource } from "@brandloop/agent";
-import { getStrategy, isAiBlocked, listMemory, prisma, renderCoreSections, renderMemoryIndex } from "@brandloop/db";
+import { getStrategy, listMemory, prisma, renderCoreSections, renderMemoryIndex } from "@brandloop/db";
 import { z } from "zod";
 import { getAccount } from "@/lib/account";
 import { isMockMode } from "@/lib/chat-deps";
 import { clampIdeaCount, weekOf, type IdeasBasis, type IdeasContext, type IdeasResponse, type PreviousIdea } from "@/lib/ideas";
 import { generateIdeas, IdeasGenerationError } from "@/lib/ideas-generate";
-import { createRateLimiter, type RateLimiter } from "@/lib/rate-limit";
+import { guardAi } from "@/lib/ai-guard";
 import { AI_UNAVAILABLE_MESSAGE } from "@/lib/run-job";
 
 const RECENT_DRAFTS = 6;
@@ -69,11 +69,10 @@ const Body = z.object({
     .optional(),
 });
 
-// 6 generations per profile per 10 minutes; survives dev hot reloads.
-const globalLimiter = globalThis as unknown as { __ideasLimiter?: RateLimiter };
-const defaultLimiter = () => (globalLimiter.__ideasLimiter ??= createRateLimiter({ limit: 6, windowMs: 10 * 60_000 }));
+/** Ideas keep a tighter rate than the shared 30 per 10 minutes: 6 generations per profile per 10 minutes. */
+export const IDEAS_RATE_LIMIT = 6;
 
-export type IdeasDeps = { ai?: AiClient; now?: () => Date; limiter?: RateLimiter };
+export type IdeasDeps = { ai?: AiClient; now?: () => Date; guard?: typeof guardAi };
 
 async function readBody(request: Request): Promise<{ ok: true; value: unknown } | { ok: false }> {
   const declared = Number(request.headers.get("content-length"));
@@ -92,20 +91,15 @@ export async function postIdeasHandler(request: Request, deps: IdeasDeps = {}): 
   const account = await getAccount();
   const profile = account?.currentProfile;
   if (!profile) return fail(400, "Create a profile first.");
-  // An admin paused AI for this account: refused before anything is read or any model is called.
-  if (account.user?.id && (await isAiBlocked(account.user.id))) return fail(403, AI_PAUSED_MESSAGE);
 
   const raw = await readBody(request);
   if (!raw.ok) return fail(413, "That request is too large.");
   const body = Body.safeParse(raw.value);
   if (!body.success) return fail(400, "Send a count from 3 to 8 and at most 8 previous ideas.");
 
-  const gate = (deps.limiter ?? defaultLimiter()).take(profile.id);
-  if (!gate.ok) {
-    return fail(429, "You've generated ideas several times in the last few minutes. Try again shortly.", {
-      "retry-after": String(Math.ceil(gate.retryAfterMs / 1000)),
-    });
-  }
+  // Paused, daily budget and the shared rate, before anything is read or any model is called.
+  const denied = await (deps.guard ?? guardAi)(profile.id, account.user?.id, "ideas", { limit: IDEAS_RATE_LIMIT });
+  if (denied) return denied;
 
   const count = clampIdeaCount(body.data.count);
   const now = deps.now?.() ?? new Date();

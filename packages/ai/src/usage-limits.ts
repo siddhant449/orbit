@@ -82,7 +82,8 @@ export function upstashStore({ url, token, fetchImpl }: { url: string; token: st
   };
 }
 
-let shared: CounterStore | null = null;
+// On globalThis: Next bundles server routes separately, and the in-memory counters must be one store for all of them.
+const gShared = globalThis as unknown as { __orbitMemoryCounters?: CounterStore };
 let warned = false;
 
 /** Production serving real traffic: not under vitest, not the offline mock. */
@@ -110,10 +111,14 @@ export function defaultCounterStore(env: Record<string, string | undefined> = pr
     }
     return unconfigured;
   }
-  return (shared ??= memoryStore());
+  return (gShared.__orbitMemoryCounters ??= memoryStore());
 }
 
-export type LimitResult = { ok: true } | { ok: false; kind: "rate" | "daily"; retryAfterSec: number };
+export type LimitResult = { ok: true } | { ok: false; kind: "rate" | "daily" | "unavailable"; retryAfterSec: number };
+
+export const LIMITS_UNAVAILABLE_MESSAGE = "Orbit's usage check is briefly unavailable. Try again in a minute.";
+/** The one counter scope every AI feature's cost is added to (chat, strategy, ideas, writing, ...). */
+export const AI_COST_SCOPE = "ai";
 
 export type UsageLimiter = {
   /** Counts one action in a fixed window; denies once `limit` is passed. */
@@ -130,7 +135,7 @@ const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const secondsToUtcMidnight = (ms: number) => Math.max(1, Math.ceil((Date.parse(`${day(ms)}T00:00:00Z`) + 86_400_000 - ms) / 1000));
 
 export function createUsageLimiter({ store, now = Date.now, failClosed = isProduction(), onError = (e: unknown) => console.error(`[limits] store unavailable, letting the request through: ${e instanceof Error ? e.message : String(e)}`) }: { store: CounterStore; now?: () => number; /** Budget and daily-limit checks deny when the store errors. Default: on in production. Turn rate limits always fail open. */ failClosed?: boolean; onError?: (e: unknown) => void }): UsageLimiter {
-  const DENIED: LimitResult = { ok: false, kind: "daily", retryAfterSec: 60 };
+  const DENIED: LimitResult = { ok: false, kind: "unavailable", retryAfterSec: 60 };
   const guard = async <T>(fallback: T, fn: () => Promise<T>): Promise<T> => {
     try {
       return await fn();
@@ -201,6 +206,7 @@ export const chatDailyCapMicroUsd = (env: Record<string, string | undefined> = p
 
 /** Friendly text for a denied request, with the wait. */
 export function limitMessage(r: Extract<LimitResult, { ok: false }>): string {
+  if (r.kind === "unavailable") return LIMITS_UNAVAILABLE_MESSAGE;
   const mins = Math.ceil(r.retryAfterSec / 60);
   if (r.kind === "rate") return `You're going faster than Orbit can keep up with. Give it ${mins <= 1 ? "a minute" : `${mins} minutes`} and try again.`;
   return "You've reached today's AI usage limit for this profile. It resets at midnight UTC.";

@@ -1,4 +1,18 @@
-import { AiBlockedError, setUsageGate, setUsageRecorder, type UsageEvent, type UsageWho } from "@brandloop/ai";
+import {
+  AI_COST_SCOPE,
+  AiBlockedError,
+  chatDailyCapMicroUsd,
+  createUsageLimiter,
+  defaultCounterStore,
+  setBudgetCheck,
+  setCostSink,
+  setUsageGate,
+  setUsageRecorder,
+  type LimitResult,
+  type UsageEvent,
+  type UsageLimiter,
+  type UsageWho,
+} from "@brandloop/ai";
 import { Prisma } from "../generated/prisma/client";
 import { prisma } from "../client";
 
@@ -124,10 +138,34 @@ async function gate(who: UsageWho): Promise<void> {
   if (blocked) throw new AiBlockedError();
 }
 
-/** Connects the ledger and the block gate to the AI package. Runs when this module loads; exported for tests. */
+let sharedLimiter: UsageLimiter | null = null;
+const defaultLimiter = () => (sharedLimiter ??= createUsageLimiter({ store: defaultCounterStore() }));
+
+/**
+ * Today's AI cost against the profile's cap (the user's own cap from an admin, else the default). Never throws: a
+ * database error while reading the controls is a denial of kind `unavailable`, like a counter store error in production.
+ */
+export async function checkAiBudget(profileId: string, userId?: string | null, limiter: UsageLimiter = defaultLimiter()): Promise<LimitResult> {
+  try {
+    // A per-user cap set by an admin replaces the default (CHAT_DAILY_COST_USD); the running counter is still per profile.
+    const controls = userId ? await getAiControls(userId) : { dailyCapMicroUsd: null };
+    return await limiter.checkBudget(AI_COST_SCOPE, profileId, effectiveDailyCapMicroUsd(controls, chatDailyCapMicroUsd()));
+  } catch (e) {
+    console.error(`[limits] budget check failed: ${e instanceof Error ? e.message : String(e)}`);
+    return { ok: false, kind: "unavailable", retryAfterSec: 60 };
+  }
+}
+
+/** Connects the ledger, the block gate, the daily cost counter and the budget check to the AI package. Runs when this module loads; exported for tests. */
 export function registerAiUsage(): void {
   setUsageRecorder(recordAiUsage);
   setUsageGate(gate);
+  setCostSink((profileId, microUsd) => void defaultLimiter().recordCost(AI_COST_SCOPE, profileId, microUsd).catch(() => {}));
+  setBudgetCheck(async (who) => {
+    if (!who.profileId) return { ok: true };
+    const userId = who.userId ?? (await ownerOfProfile(who.profileId))?.userId;
+    return checkAiBudget(who.profileId, userId);
+  });
 }
 registerAiUsage();
 

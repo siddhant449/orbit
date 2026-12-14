@@ -1,4 +1,4 @@
-import { AI_PAUSED_MESSAGE, aiErrorUserMessage, AiUnavailableError, bindUsage, createAiClient, type AiClient } from "@brandloop/ai";
+import { aiErrorUserMessage, AiUnavailableError, bindUsage, createAiClient, type AiClient } from "@brandloop/ai";
 import { scriptedAi } from "@brandloop/agent";
 import { CATEGORIES } from "@brandloop/agent/client";
 import {
@@ -6,7 +6,6 @@ import {
   deleteTemplate,
   getDocument,
   getTemplateBySlug,
-  isAiBlocked,
   listTemplates,
   prisma,
   setTemplateLiked,
@@ -18,7 +17,7 @@ import { z } from "zod";
 import { awardBadgesQuietly } from "@/lib/progress/award";
 import { getAccount } from "@/lib/account";
 import { isMockMode } from "@/lib/chat-deps";
-import { createRateLimiter, type RateLimiter } from "@/lib/rate-limit";
+import { guardAi } from "@/lib/ai-guard";
 import { AI_UNAVAILABLE_MESSAGE } from "@/lib/run-job";
 import { suggestTemplateFromPost, TemplateFromPostError } from "@/lib/templates/from-post";
 
@@ -184,25 +183,21 @@ export async function setLikedHandler(id: string, liked: boolean): Promise<Respo
   }
 }
 
-// 10 suggestions per profile per hour; survives dev hot reloads.
-const globalLimiter = globalThis as unknown as { __fromPostLimiter?: RateLimiter };
-const fromPostLimiter = () => (globalLimiter.__fromPostLimiter ??= createRateLimiter({ limit: 10, windowMs: 60 * 60_000 }));
-export type FromPostDeps = { ai?: AiClient; limiter?: RateLimiter };
+/** Template-from-post keeps a tighter rate than the shared 30 per 10 minutes. */
+export const FROM_POST_RATE_LIMIT = 10;
+export type FromPostDeps = { ai?: AiClient; guard?: typeof guardAi };
 
 /** POST /api/templates/from-post `{documentId}`: one Luna call that suggests a template. Nothing is saved. */
 export async function fromPostHandler(request: Request, deps: FromPostDeps = {}): Promise<Response> {
   const account = await getAccount();
   const profile = account?.currentProfile;
   if (!profile) return NEED_PROFILE();
-  if (account.user?.id && (await isAiBlocked(account.user.id))) return fail(403, AI_PAUSED_MESSAGE);
   const body = z.object({ documentId: z.string().min(1).max(64) }).safeParse(await readJson(request));
   if (!body.success) return fail(400, "Send the post to turn into a template.");
   const doc = await getDocument(profile.id, body.data.documentId);
   if (!doc) return fail(404, "Post not found.");
-  const gate = (deps.limiter ?? fromPostLimiter()).take(profile.id);
-  if (!gate.ok) {
-    return fail(429, "You've made several templates from posts in the last hour. Try again later.", { "retry-after": String(Math.ceil(gate.retryAfterMs / 1000)) });
-  }
+  const denied = await (deps.guard ?? guardAi)(profile.id, account.user?.id, "template-from-post", { limit: FROM_POST_RATE_LIMIT });
+  if (denied) return denied;
   try {
     const ai = bindUsage(deps.ai ?? (isMockMode() ? scriptedAi() : createAiClient()), { userId: account.user?.id, profileId: profile.id, feature: "template-from-post" });
     return Response.json({ suggestion: await suggestTemplateFromPost(ai, doc.text, request.signal) });

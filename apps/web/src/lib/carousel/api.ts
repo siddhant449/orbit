@@ -1,25 +1,22 @@
-import { AI_PAUSED_MESSAGE, aiErrorUserMessage, AiUnavailableError, bindUsage, type AiClient } from "@brandloop/ai";
+import { aiErrorUserMessage, AiUnavailableError, bindUsage, type AiClient } from "@brandloop/ai";
 import { readCappedJson } from "@/lib/chat-request";
 import { AI_UNAVAILABLE_MESSAGE } from "@/lib/run-job";
 import { generateSlides, GenerateRequestSchema, type VoiceGuide } from "./ai";
-import type { Throttle } from "./throttle";
 
 export type Session = { signedIn: false } | { signedIn: true; profileId: string | null };
 
 export type GenerateDeps = {
   session: () => Promise<Session>;
   ai: () => AiClient;
-  aiAvailable: () => boolean;
-  /** True when an admin paused AI for the profile's owner. Absent: never paused. */
-  aiPaused?: (profileId: string) => Promise<boolean>;
+  /** The shared AI guard (key, pause, daily budget, rate): the response to return, or null when allowed. */
+  guard: (profileId: string) => Promise<Response | null>;
   voice: (profileId: string) => Promise<VoiceGuide>;
-  throttle: Throttle;
 };
 
 /** A 6,000-character post plus 20 slides at their limits, JSON-escaped, with room to spare. */
 export const GENERATE_BODY_MAX = 64_000;
-/** Per profile: generations and rewrites share it. */
-export const GENERATE_LIMIT = { limit: 10, windowMs: 10 * 60_000 };
+/** Per profile: generations and rewrites share it (10 per 10 minutes, on top of the shared AI rate). */
+export const GENERATE_LIMIT = { limit: 10, windowSec: 600 };
 
 const fail = (status: number, error: string, headers?: HeadersInit) => Response.json({ error }, { status, headers });
 
@@ -33,19 +30,12 @@ export function makeGenerateHandler(deps: GenerateDeps) {
     const session = await deps.session();
     if (!session.signedIn) return fail(401, "Sign in to generate slides.");
     if (!session.profileId) return fail(400, "Create a profile first.");
-    if (!deps.aiAvailable()) return fail(503, AI_UNAVAILABLE_MESSAGE);
-    if (await deps.aiPaused?.(session.profileId)) return fail(403, AI_PAUSED_MESSAGE);
+    const denied = await deps.guard(session.profileId);
+    if (denied) return denied;
     const body = await readCappedJson(request, GENERATE_BODY_MAX);
     if (!body.ok) return body.tooLarge ? fail(413, "That post is too long to turn into slides.") : fail(400, "That request isn't valid.");
     const parsed = GenerateRequestSchema.safeParse(body.value);
     if (!parsed.success) return fail(400, parsed.error.issues[0]?.message ?? "That request isn't valid.");
-    const slot = deps.throttle.take(session.profileId);
-    if (!slot.ok) {
-      const minutes = Math.ceil(slot.retryAfterSec / 60);
-      return fail(429, `That's a lot of slides in a short time. Try again in ${minutes} ${minutes === 1 ? "minute" : "minutes"}.`, {
-        "retry-after": String(slot.retryAfterSec),
-      });
-    }
     try {
       const voice = await deps.voice(session.profileId).catch(() => null);
       const slides = await generateSlides(bindUsage(deps.ai(), { profileId: session.profileId, feature: "writing" }), parsed.data, voice, request.signal);

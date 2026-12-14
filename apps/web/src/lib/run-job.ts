@@ -1,8 +1,8 @@
 import { after, NextResponse } from "next/server";
-import { AI_PAUSED_MESSAGE, bindUsage, createAiClient, type AiClient, type AiFeature } from "@brandloop/ai";
+import { bindUsage, createAiClient, type AiClient, type AiFeature } from "@brandloop/ai";
 import { scriptedAi } from "@brandloop/agent";
 import { isMockMode } from "@/lib/chat-deps";
-import { createJob, isAiBlocked, ownerOfProfile, runJob, type JobKind } from "@brandloop/db";
+import { createJob, runJob, type JobKind } from "@brandloop/db";
 
 export const AI_UNAVAILABLE_MESSAGE = "AI isn't set up yet. Add OPENAI_API_KEY to enable this.";
 
@@ -13,14 +13,6 @@ export function aiUnavailableResponse() {
 /** Returns a 503 response when no API key is configured, otherwise null. Call before creating a job. */
 export function requireAi(): NextResponse | null {
   return process.env.OPENAI_API_KEY || isMockMode() ? null : aiUnavailableResponse();
-}
-
-/** `requireAi`, plus: a 403 with the paused message when an admin paused AI for the profile's owner. Await it before creating a job. */
-export async function requireAiFor(profileId: string, userId?: string): Promise<NextResponse | null> {
-  const unavailable = requireAi();
-  if (unavailable) return unavailable;
-  const owner = userId ?? (await ownerOfProfile(profileId))?.userId;
-  return owner && (await isAiBlocked(owner)) ? NextResponse.json({ error: AI_PAUSED_MESSAGE, code: "ai_paused" }, { status: 403 }) : null;
 }
 
 const JOB_FEATURE: Record<JobKind, AiFeature> = {

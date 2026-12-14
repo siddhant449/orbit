@@ -1,8 +1,10 @@
 import { MockLanguageModelV4 } from "ai/test";
+import { z } from "zod";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createAiClient, type AiClient } from "./client";
 import { fakeEmbedder } from "./testing";
-import { AiBlockedError, assertAiAllowed, bindEmbedder, bindModerate, bindUsage, imageCostMicroUsd, reportUsage, setUsageGate, setUsageRecorder, type UsageEvent } from "./usage";
+import { AiBlockedError, AiLimitError, assertAiAllowed, bindEmbedder, bindModerate, bindUsage, imageCostMicroUsd, reportUsage, setBudgetCheck, setCostSink, setUsageGate, setUsageRecorder, type UsageEvent } from "./usage";
+import { LIMITS_UNAVAILABLE_MESSAGE, type LimitResult } from "./usage-limits";
 
 const SECRET_PROMPT = "my very private prompt text";
 const SECRET_REPLY = "a private model reply";
@@ -22,6 +24,8 @@ beforeEach(() => {
 afterEach(() => {
   setUsageRecorder(null);
   setUsageGate(null);
+  setCostSink(null);
+  setBudgetCheck(null);
   vi.unstubAllEnvs();
 });
 
@@ -123,5 +127,78 @@ describe("registry", () => {
     });
     await expect(assertAiAllowed({})).resolves.toBeUndefined();
     await expect(assertAiAllowed({ userId: "u" })).rejects.toBeInstanceOf(AiBlockedError);
+  });
+});
+
+describe("cost sink", () => {
+  it("receives every costed event with a profile, whatever the feature, but not images", async () => {
+    const sunk: [string, number][] = [];
+    setCostSink((p, c) => sunk.push([p, c]));
+    const ai = bindUsage(createAiClient("key", { model: () => model() }), who);
+    await ai.json({ model: "extract", system: "s", prompt: "p", feature: "strategy", schema: z.string() }).catch(() => {});
+    await ai.text({ model: "extract", system: "s", prompt: "p", feature: "writing" });
+    expect(sunk.length).toBeGreaterThanOrEqual(1);
+    expect(sunk.every(([p, c]) => p === "p1" && c > 0)).toBe(true);
+    const before = sunk.length;
+    reportUsage({ ...who, feature: "images", model: "gpt-image-1", inputTokens: 0, outputTokens: 0, costMicroUsd: 42_000, ok: true });
+    reportUsage({ userId: "u1", feature: "writing", model: "gpt-6-luna", inputTokens: 10, outputTokens: 10, ok: true });
+    reportUsage({ ...who, feature: "moderation", model: "m", inputTokens: 1, outputTokens: 0, costMicroUsd: 0, ok: true });
+    expect(sunk).toHaveLength(before);
+  });
+
+  it("reaches the sink for strategy and writing json/text calls alike", async () => {
+    const sunk: number[] = [];
+    setCostSink((_p, c) => sunk.push(c));
+    setUsageRecorder(null);
+    const ai = bindUsage(createAiClient("key", { model: () => model('{"a":1}') }), who);
+    await ai.text({ model: "extract", system: "s", prompt: "p", feature: "strategy" });
+    await ai.text({ model: "extract", system: "s", prompt: "p", feature: "writing" });
+    expect(sunk).toEqual([900, 900]);
+  });
+});
+
+describe("budget check", () => {
+  const deny = (kind: "daily" | "unavailable"): LimitResult => ({ ok: false, kind, retryAfterSec: 60 });
+
+  it("refuses bound model and embedding calls with AiLimitError, never moderation", async () => {
+    setBudgetCheck(async () => deny("daily"));
+    const ai = bindUsage(createAiClient("key", { model: () => model() }), who);
+    await expect(ai.text({ model: "extract", system: "s", prompt: "p" })).rejects.toBeInstanceOf(AiLimitError);
+    await expect(bindEmbedder(fakeEmbedder(), who).embed(["x"])).rejects.toBeInstanceOf(AiLimitError);
+    await expect(bindModerate(async () => ({ flagged: false, categories: [] }), who)("hi")).resolves.toEqual({ flagged: false, categories: [] });
+  });
+
+  it("carries the result, and runs after the paused gate", async () => {
+    setUsageGate(async () => { throw new AiBlockedError(); });
+    setBudgetCheck(async () => deny("unavailable"));
+    await expect(assertAiAllowed(who)).rejects.toBeInstanceOf(AiBlockedError);
+    setUsageGate(null);
+    const err = await assertAiAllowed(who).catch((e) => e);
+    expect(err).toBeInstanceOf(AiLimitError);
+    expect((err as AiLimitError).result).toMatchObject({ kind: "unavailable" });
+    expect((err as AiLimitError).message).toContain(LIMITS_UNAVAILABLE_MESSAGE);
+  });
+
+  it("caches the answer per profile for five seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      const check = vi.fn(async (): Promise<LimitResult> => ({ ok: true }));
+      setBudgetCheck(check);
+      await assertAiAllowed(who);
+      await assertAiAllowed(who);
+      expect(check).toHaveBeenCalledTimes(1);
+      await assertAiAllowed({ ...who, profileId: "p2" });
+      expect(check).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(5_001);
+      await assertAiAllowed(who);
+      expect(check).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a check that throws is a denial (unavailable), not an escape", async () => {
+    setBudgetCheck(async () => { throw new Error("db down"); });
+    await expect(assertAiAllowed(who)).rejects.toMatchObject({ result: { ok: false, kind: "unavailable" } });
   });
 });

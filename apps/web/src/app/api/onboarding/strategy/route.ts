@@ -4,7 +4,8 @@ import { scriptedAi } from "@brandloop/agent";
 import { audienceText, draftStrategy, getOnboarding, ONBOARDING_GOALS } from "@brandloop/db";
 import { getAccount } from "@/lib/account";
 import { isMockMode } from "@/lib/chat-deps";
-import { AI_UNAVAILABLE_MESSAGE, requireAiFor } from "@/lib/run-job";
+import { guardAi } from "@/lib/ai-guard";
+import { AI_UNAVAILABLE_MESSAGE } from "@/lib/run-job";
 
 export const maxDuration = 120;
 
@@ -15,7 +16,7 @@ export const maxDuration = 120;
 export async function POST() {
   const { currentProfile, user } = await getAccount();
   if (!currentProfile) return NextResponse.json({ error: "Create a profile first" }, { status: 400 });
-  const unavailable = await requireAiFor(currentProfile.id, user.id);
+  const unavailable = await guardAi(currentProfile.id, user.id, "onboarding");
   if (unavailable) return unavailable;
 
   const { answers } = await getOnboarding(currentProfile.id);
