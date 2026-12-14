@@ -11,8 +11,9 @@ const UNAVAILABLE: ModerationResult = { flagged: false, categories: [], unavaila
 export function createModerator({ apiKey = process.env.OPENAI_API_KEY, fetchImpl, model = "omni-moderation-latest", timeoutMs = 4000 }: { apiKey?: string | undefined; fetchImpl?: typeof fetch; model?: string; timeoutMs?: number } = {}): Moderate {
   return async (text) => {
     if (!apiKey) {
-      console.error("[moderation] no OPENAI_API_KEY, skipping the check");
-      return CLEAR;
+      // No key means nothing can be checked. Typed input still passes (screenUserText); generated text is refused (screenGenerated).
+      console.error("[moderation] no OPENAI_API_KEY, the check is unavailable");
+      return UNAVAILABLE;
     }
     if (!text.trim()) return CLEAR;
     try {

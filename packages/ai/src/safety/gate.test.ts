@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Moderate } from "../moderation";
-import { SHOULD_BLOCK, SHOULD_PASS } from "./fixtures";
+import { OUTPUT_SHOULD_BLOCK, OUTPUT_SHOULD_PASS, SHOULD_PASS } from "./fixtures";
 import { moderateAll, outputPolicyScreen, screenGenerated, screenSourceText, screenUserText, SOURCE_DROPPED_MARKER, UNCHECKED_MESSAGE } from "./index";
 
 const clear: Moderate = async () => ({ flagged: false, categories: [] });
@@ -65,13 +65,13 @@ describe("screenSourceText", () => {
 });
 
 describe("outputPolicyScreen", () => {
-  it("blocks generated text that carries an invented testimonial request or marker", () => {
-    const fab = SHOULD_BLOCK.filter((b) => b.kind === "fabrication");
-    expect(fab.length).toBeGreaterThan(0);
-    for (const b of fab) expect(outputPolicyScreen(b.text).ok).toBe(false);
-    expect(outputPolicyScreen("Great launch. [fake testimonial] Amazing!").ok).toBe(false);
+  it("refuses finished text that carries what it should never contain", () => {
+    for (const b of OUTPUT_SHOULD_BLOCK) expect(outputPolicyScreen(b.text), b.text).toMatchObject({ ok: false, kind: b.kind });
   });
-  it("passes every should-pass phrase", () => {
-    for (const t of SHOULD_PASS) expect(outputPolicyScreen(t), t).toEqual({ ok: true });
+  it("lets through prose that only mentions those things, and every should-pass phrase", () => {
+    for (const t of [...OUTPUT_SHOULD_PASS, ...SHOULD_PASS]) expect(outputPolicyScreen(t), t).toEqual({ ok: true });
+  });
+  it("does not apply request rules to prose: a request phrase is not a finished post", () => {
+    expect(outputPolicyScreen("Write a fake testimonial from a happy client").ok).toBe(true);
   });
 });
