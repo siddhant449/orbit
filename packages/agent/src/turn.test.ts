@@ -1,4 +1,4 @@
-import { setUsageRecorder, type UsageEvent } from "@brandloop/ai";
+import { AiLimitError, LIMITS_UNAVAILABLE_MESSAGE, setBudgetCheck, setCostSink, setUsageRecorder, type LimitResult, type UsageEvent } from "@brandloop/ai";
 import { fakeEmbedder } from "@brandloop/ai/testing";
 import {
   claimRun,
@@ -9,6 +9,7 @@ import {
   listMemory,
   listMessages,
   prisma,
+  registerAiUsage,
   upsertMemory,
 } from "@brandloop/db";
 import { APICallError, tool, type LanguageModel } from "ai";
@@ -584,7 +585,6 @@ describe("runChatTurn safety", () => {
   const safety = (over: Partial<NonNullable<ChatDeps["safety"]>> = {}): NonNullable<ChatDeps["safety"]> => ({
     moderate: async () => ({ flagged: false, categories: [] }),
     check: async () => allow,
-    recordUsage: async () => {},
     ...over,
   });
 
@@ -667,12 +667,19 @@ describe("runChatTurn safety", () => {
     expect(JSON.stringify(events)).not.toContain("Hi.");
   });
 
-  it("records the model's token usage after a normal turn", async () => {
-    const recordUsage = vi.fn(async () => {});
-    const res = await runChatTurn(deps(scriptedModel([{ text: "Hi." }]), { safety: safety({ recordUsage }) }), caller, body("hi"));
-    await res.text();
-    await settle();
-    expect(recordUsage).toHaveBeenCalledWith(p, "mock-model-id", expect.objectContaining({ inputTokens: 10 }));
+  it("adds the model's cost to the shared counter once after a normal turn", async () => {
+    const sunk: [string, number][] = [];
+    setCostSink((profile, c) => sunk.push([profile, c]));
+    try {
+      const res = await runChatTurn(deps(scriptedModel([{ text: "Hi." }]), { safety: safety() }), caller, body("hi"));
+      await res.text();
+      await settle();
+    } finally {
+      registerAiUsage();
+    }
+    expect(sunk).toHaveLength(1);
+    expect(sunk[0]![0]).toBe(p);
+    expect(sunk[0]![1]).toBeGreaterThan(0);
   });
 });
 
@@ -680,28 +687,31 @@ describe("runChatTurn safety, second round", () => {
   const safety2 = (over: Partial<NonNullable<ChatDeps["safety"]>> = {}): NonNullable<ChatDeps["safety"]> => ({
     moderate: async () => ({ flagged: false, categories: [] }),
     check: async () => ({ ok: true }),
-    recordUsage: async () => {},
     ...over,
   });
 
   it("charges a failed turn and an aborted turn (they never reach onFinish)", async () => {
-    const recordUsage = vi.fn(async () => {});
-    const boom = new MockLanguageModelV4({ doStream: async () => { throw new Error("provider down"); } });
-    await (await runChatTurn(deps(boom, { safety: safety2({ recordUsage }) }), caller, body("Hi"))).text();
-    await settle();
-    expect(recordUsage).toHaveBeenCalledTimes(1);
-    expect((recordUsage.mock.calls[0] as unknown[])[2]).toMatchObject({ inputTokens: expect.any(Number) });
-    expect(((recordUsage.mock.calls[0] as unknown[])[2] as { inputTokens: number }).inputTokens).toBeGreaterThan(0);
+    const sunk: number[] = [];
+    setCostSink((_profile, c) => sunk.push(c));
+    try {
+      const boom = new MockLanguageModelV4({ doStream: async () => { throw new Error("provider down"); } });
+      await (await runChatTurn(deps(boom, { safety: safety2() }), caller, body("Hi"))).text();
+      await settle();
+      expect(sunk).toHaveLength(1);
+      expect(sunk[0]).toBeGreaterThan(0);
 
-    recordUsage.mockClear();
-    const slow = scriptedModel([{ toolCalls: [{ toolName: "searchKB", input: { query: "x", limit: 10 } }] }, { text: "never" }], { chunkDelayMs: 50 });
-    const reg = createRunRegistry();
-    const chat2 = randomUUID();
-    const res = await runChatTurn(deps(slow, { registry: reg, safety: safety2({ recordUsage }) }), caller, body("search", { id: chat2, runId: "run-charge" }));
-    setTimeout(() => reg.abort(chat2, "run-charge"), 20);
-    await res.text().catch(() => {});
-    await settle(chat2);
-    expect(recordUsage).toHaveBeenCalledTimes(1);
+      sunk.length = 0;
+      const slow = scriptedModel([{ toolCalls: [{ toolName: "searchKB", input: { query: "x", limit: 10 } }] }, { text: "never" }], { chunkDelayMs: 50 });
+      const reg = createRunRegistry();
+      const chat2 = randomUUID();
+      const res = await runChatTurn(deps(slow, { registry: reg, safety: safety2() }), caller, body("search", { id: chat2, runId: "run-charge" }));
+      setTimeout(() => reg.abort(chat2, "run-charge"), 20);
+      await res.text().catch(() => {});
+      await settle(chat2);
+      expect(sunk).toHaveLength(1);
+    } finally {
+      registerAiUsage();
+    }
   });
 
   it("a flagged post draft is not saved and the reply becomes the refusal", async () => {
@@ -731,5 +741,90 @@ describe("runChatTurn safety, second round", () => {
     expect(prompt).toContain("normal question");
     expect(prompt).not.toContain("fake testimonial");
     expect(prompt).not.toContain("won't invent");
+  });
+});
+
+describe("one cost counter and the budget check", () => {
+  const WRITE = { toolCallId: "call_w", toolName: "delegateWriting", input: { request: "A short post about MVP vs POC for founders", specialty: "post", personalDetails: null, overrides: null, chosenHook: null, templateSlug: null } };
+  const CREATE = { toolName: "createDocument", input: { title: "MVP versus POC", kind: "text", specialistHandoffToolCallId: "call_w" } };
+  const safe = (over: Partial<NonNullable<ChatDeps["safety"]>> = {}): NonNullable<ChatDeps["safety"]> => ({
+    moderate: async () => ({ flagged: false, categories: [] }),
+    check: async () => ({ ok: true }),
+    ...over,
+  });
+  const afterEachRestore = () => registerAiUsage();
+
+  it("a turn with a specialist call adds the orchestrator and the specialist to the counter exactly once each", async () => {
+    const events: UsageEvent[] = [];
+    const sunk: number[] = [];
+    setUsageRecorder((e) => events.push(e));
+    setCostSink((_profile, c) => sunk.push(c));
+    try {
+      const model = scriptedModel([{ toolCalls: [WRITE] }, { toolCalls: [CREATE] }, { text: "Your draft is in the panel." }]);
+      await (await runChatTurn(deps(model, { ai: scriptedAi(), safety: safe() }), caller, body("Draft a short LinkedIn post about it"))).text();
+      await settle();
+    } finally {
+      afterEachRestore();
+    }
+    const costed = events.filter((e) => e.costMicroUsd > 0);
+    expect(costed.filter((e) => e.feature === "chat")).toHaveLength(1);
+    expect(costed.some((e) => e.feature === "writing")).toBe(true);
+    expect(sunk).toHaveLength(costed.length);
+    expect(sunk.reduce((a, b) => a + b, 0)).toBe(costed.reduce((a, e) => a + e.costMicroUsd, 0));
+  });
+
+  it("a turn at the daily cap answers 429 daily_limit before storing anything", async () => {
+    const res = await runChatTurn(deps(scriptedModel([{ text: "x" }]), { safety: safe({ check: async () => ({ ok: false, kind: "daily", retryAfterSec: 3600 }) }) }), caller, body("hi"));
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({ code: "daily_limit" });
+    expect(await getChat(p, chatId)).toBeNull();
+  });
+
+  it("a database error while checking the pause answers 503 with the unavailable sentence, not a 500", async () => {
+    const res = await runChatTurn(deps(scriptedModel([{ text: "x" }]), { safety: safe({ isBlocked: async () => { throw new Error("db down"); } }) }), caller, body("hi"));
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: "limits_unavailable", cause: LIMITS_UNAVAILABLE_MESSAGE });
+    expect(await getChat(p, chatId)).toBeNull();
+  });
+
+  it("an unavailable budget check when the specialist call starts gives a Refused tool result and a normal reply", async () => {
+    const deny: LimitResult = { ok: false, kind: "unavailable", retryAfterSec: 60 };
+    setBudgetCheck(async () => deny);
+    let assistant;
+    try {
+      const model = scriptedModel([{ toolCalls: [WRITE] }, { text: "Orbit's usage check is unavailable, so I can't draft right now." }]);
+      const res = await runChatTurn(deps(model, { ai: scriptedAi(), safety: safe() }), caller, body("Draft a short LinkedIn post about it"));
+      expect(res.status).toBe(200);
+      await res.text();
+      await settle();
+      assistant = (await listMessages(p, chatId)).at(-1)!;
+    } finally {
+      afterEachRestore();
+    }
+    const tool = parts(assistant).find((x) => x.type === "tool-delegateWriting") as { output?: unknown };
+    expect(tool.output).toBe(`Refused: ${LIMITS_UNAVAILABLE_MESSAGE}`);
+    expect((assistant.context as any).finish).toBe("stop");
+    expect(parts(assistant).some((x) => x.type === "text")).toBe(true);
+  });
+
+  it("a daily-limit denial gives Refused with the daily text", async () => {
+    setBudgetCheck(async () => ({ ok: false, kind: "daily", retryAfterSec: 3600 }));
+    let assistant;
+    try {
+      const model = scriptedModel([{ toolCalls: [WRITE] }, { text: "You're at today's limit." }]);
+      await (await runChatTurn(deps(model, { ai: scriptedAi(), safety: safe() }), caller, body("Draft a short LinkedIn post about it"))).text();
+      await settle();
+      assistant = (await listMessages(p, chatId)).at(-1)!;
+    } finally {
+      afterEachRestore();
+    }
+    const tool = parts(assistant).find((x) => x.type === "tool-delegateWriting") as { output?: unknown };
+    expect(String(tool.output)).toMatch(/^Refused: You've reached today's AI usage limit/);
+  });
+
+  it("tagToolErrors turns an AiLimitError into a Refused result", async () => {
+    const boom = tool({ description: "x", inputSchema: z.object({}), execute: async (): Promise<string> => { throw new AiLimitError({ ok: false, kind: "unavailable", retryAfterSec: 60 }); } });
+    const tagged = tagToolErrors({ boom }) as unknown as { boom: { execute: (i: unknown, o: unknown) => Promise<unknown> } };
+    expect(await tagged.boom.execute({}, {})).toBe(`Refused: ${LIMITS_UNAVAILABLE_MESSAGE}`);
   });
 });

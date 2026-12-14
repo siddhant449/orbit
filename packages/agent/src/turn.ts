@@ -1,4 +1,4 @@
-import { AI_PAUSED_MESSAGE, aiErrorUserMessage, reportProviderError, bindEmbedder, bindModerate, bindUsage, limitMessage, reportUsage, type AiClient, type Embedder } from "@brandloop/ai";
+import { AI_PAUSED_MESSAGE, LIMITS_UNAVAILABLE_MESSAGE, aiErrorUserMessage, isAiLimitError, reportProviderError, bindEmbedder, bindModerate, bindUsage, limitMessage, reportUsage, type AiClient, type Embedder, type LimitResult } from "@brandloop/ai";
 import {
   ChatError,
   claimRun,
@@ -150,6 +150,8 @@ export function tagToolErrors<T extends Record<string, unknown>>(tools: T): T {
         try {
           return await exec.apply(t, args);
         } catch (err) {
+          // The daily budget ran out (or its counter is down) as this tool started a model call: a refusal the model can relay.
+          if (isAiLimitError(err)) return `Refused: ${limitMessage(err.result)}`;
           if (isAbort(err)) throw err;
           log(`tool ${name} threw`, err);
           throw new ToolStepError(name, err);
@@ -280,14 +282,24 @@ export async function runChatTurn(
   }
 
   // An admin paused AI for this account: refuse before the message is stored or any model is called.
-  if (await deps.safety?.isBlocked?.(userId)) {
+  // A database or counter error in either check answers "briefly unavailable" (503), never a 500.
+  let blocked: boolean | undefined;
+  let denied: LimitResult | undefined;
+  try {
+    blocked = await deps.safety?.isBlocked?.(userId);
+    if (!blocked) denied = await deps.safety?.check(profileId, userId);
+  } catch (err) {
+    log("usage check failed", err);
+    denied = { ok: false, kind: "unavailable", retryAfterSec: 60 };
+  }
+  if (blocked) {
     return Response.json({ code: "ai_paused", cause: AI_PAUSED_MESSAGE, error: AI_PAUSED_MESSAGE }, { status: 403 });
   }
-  const denied = await deps.safety?.check(profileId, userId);
   if (denied && !denied.ok) {
+    const unavailable = denied.kind === "unavailable";
     return Response.json(
-      { code: denied.kind === "rate" ? "rate_limited" : "daily_limit", cause: limitMessage(denied), error: limitMessage(denied), retryAfterSec: denied.retryAfterSec },
-      { status: 429, headers: { "Retry-After": String(denied.retryAfterSec) } },
+      { code: unavailable ? "limits_unavailable" : denied.kind === "rate" ? "rate_limited" : "daily_limit", cause: limitMessage(denied), error: limitMessage(denied), retryAfterSec: denied.retryAfterSec },
+      { status: unavailable ? 503 : 429, headers: { "Retry-After": String(denied.retryAfterSec) } },
     );
   }
 
@@ -411,7 +423,6 @@ export async function runChatTurn(
         onFinish: ({ totalUsage }) => {
           charged = true;
           if (verdict.ok) {
-            void deps.safety?.recordUsage(profileId, modelId, totalUsage).catch(() => {});
             reportUsage({ ...who, feature: "chat", model: modelId, inputTokens: totalUsage?.inputTokens ?? 0, outputTokens: totalUsage?.outputTokens ?? 0, ok: !streamFailed });
           }
         },
@@ -444,7 +455,6 @@ export async function runChatTurn(
           const estIn = Math.ceil((instructions.length + JSON.stringify(modelMessages).length) / 4);
           const estOut = Math.ceil(textOf(parts).length / 4) + 200;
           const usage = { inputTokens: Math.max(usageSoFar, estIn), outputTokens: estOut };
-          void deps.safety?.recordUsage(profileId, modelId, usage).catch(() => {});
           reportUsage({ ...who, feature: "chat", model: modelId, ...usage, ok: false });
         }
         if (blockedMessage) {

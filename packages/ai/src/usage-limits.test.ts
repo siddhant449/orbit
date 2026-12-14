@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createModerator } from "./moderation";
-import { createUsageLimiter, defaultCounterStore, estimateCostMicroUsd, memoryStore, upstashStore } from "./usage-limits";
+import { AI_COST_SCOPE, createUsageLimiter, defaultCounterStore, estimateCostMicroUsd, LIMITS_UNAVAILABLE_MESSAGE, limitMessage, memoryStore, upstashStore } from "./usage-limits";
 
 describe("usage limiter", () => {
   it("allows 20 turns per window and denies the 21st with a wait", async () => {
@@ -63,8 +63,8 @@ describe("production fail-closed", () => {
 
   it("budget and daily limits deny when the store errors, rate limits stay open", async () => {
     const lim = createUsageLimiter({ store: down, failClosed: true, onError: () => {} });
-    expect(await lim.checkBudget("chat", "p", 1)).toMatchObject({ ok: false, kind: "daily" });
-    expect(await lim.takeDaily("img", "t", 1)).toMatchObject({ ok: false });
+    expect(await lim.checkBudget("chat", "p", 1)).toMatchObject({ ok: false, kind: "unavailable" });
+    expect(await lim.takeDaily("img", "t", 1)).toMatchObject({ ok: false, kind: "unavailable" });
     expect((await lim.take("chat", "p", { limit: 1, windowSec: 60 })).ok).toBe(true);
   });
 
@@ -126,5 +126,17 @@ describe("event log (sliding windows)", () => {
     expect(sent[0]![1]).toEqual(["EXPIRE", "pub:rate:p1", 90]);
     expect(await s.events("pub:rate:p1", 2000)).toEqual([1000, 3000]);
     expect(sent[1]).toEqual([["ZREMRANGEBYSCORE", "pub:rate:p1", "-inf", "(2000"], ["ZRANGE", "pub:rate:p1", 0, -1, "WITHSCORES"]]);
+  });
+});
+
+describe("store outage wording", () => {
+  it("an unavailable result reads as the briefly-unavailable sentence, not the daily limit", async () => {
+    expect(LIMITS_UNAVAILABLE_MESSAGE).toBe("Orbit's usage check is briefly unavailable. Try again in a minute.");
+    expect(AI_COST_SCOPE).toBe("ai");
+    const down = { incr: async () => Promise.reject(new Error("down")), get: async () => Promise.reject(new Error("down")), addEvent: async () => Promise.reject(new Error("down")), events: async () => Promise.reject(new Error("down")) };
+    const r = await createUsageLimiter({ store: down, failClosed: true, onError: () => {} }).checkBudget("ai", "p", 1);
+    if (r.ok) throw new Error("expected a denial");
+    expect(limitMessage(r)).toBe(LIMITS_UNAVAILABLE_MESSAGE);
+    expect(limitMessage({ ok: false, kind: "daily", retryAfterSec: 60 })).toContain("today's AI usage limit");
   });
 });

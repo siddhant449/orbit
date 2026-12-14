@@ -2,7 +2,7 @@ import type { AiClient } from "./client";
 import type { Embedder } from "./embed";
 import type { Moderate } from "./moderation";
 import { reportProviderError, recordProviderSuccess } from "./provider-alert";
-import { estimateCostMicroUsd } from "./usage-limits";
+import { estimateCostMicroUsd, limitMessage, type LimitResult } from "./usage-limits";
 
 /**
  * The AI usage ledger's source side. Every model call in Orbit reports ONE event here (feature, model, token counts,
@@ -38,13 +38,27 @@ export class AiBlockedError extends Error {
 /** What a user sees when an admin has paused AI for their account. */
 export const AI_PAUSED_MESSAGE = "AI is paused for your account. Contact support.";
 
+/** Thrown before a bound model call when the registered budget check denies (daily cap, or the counter store is down). */
+export class AiLimitError extends Error {
+  constructor(readonly result: Extract<LimitResult, { ok: false }>) {
+    super(limitMessage(result));
+    this.name = "AiLimitError";
+  }
+}
+
+/** Name-based so it holds across separately bundled copies of this module. */
+export const isAiLimitError = (err: unknown): err is AiLimitError => err instanceof Error && err.name === "AiLimitError" && "result" in err;
+
 type Recorder = (event: UsageEvent) => void;
 type Gate = (who: UsageWho) => Promise<void>;
+type CostSink = (profileId: string, microUsd: number) => void;
+type BudgetCheck = (who: UsageWho) => Promise<LimitResult>;
 
 // One registry per process, on globalThis: Next bundles server routes separately, so a module-level variable could
 // be registered in one bundle and read from another.
-const g = globalThis as unknown as { __orbitUsage?: { recorder: Recorder | null; gate: Gate | null } };
-const reg = () => (g.__orbitUsage ??= { recorder: null, gate: null });
+const g = globalThis as unknown as { __orbitUsage?: { recorder: Recorder | null; gate: Gate | null; sink: CostSink | null; budget: BudgetCheck | null; budgetCache: Map<string, { at: number; result: LimitResult }> } };
+const reg = () => (g.__orbitUsage ??= { recorder: null, gate: null, sink: null, budget: null, budgetCache: new Map() });
+const BUDGET_TTL_MS = 5_000;
 
 /** Registers the sink for usage events (the app's DB writer). Pass null to clear. */
 export function setUsageRecorder(recorder: Recorder | null): void {
@@ -56,24 +70,51 @@ export function setUsageGate(gate: Gate | null): void {
   reg().gate = gate;
 }
 
+/** Registers the daily cost counter: called by `reportUsage` for every event with a profile and a cost, except `images` (own credits). Pass null to clear. */
+export function setCostSink(sink: CostSink | null): void {
+  reg().sink = sink;
+}
+
+/** Registers the budget check `assertAiAllowed` runs for bound model and embedding calls. Pass null to clear. */
+export function setBudgetCheck(check: BudgetCheck | null): void {
+  const r = reg();
+  r.budget = check;
+  r.budgetCache.clear();
+}
+
 /** Reports one call. Fire-and-forget: never throws, never waits. */
 export function reportUsage(event: Omit<UsageEvent, "costMicroUsd"> & { costMicroUsd?: number }): void {
   if (event.ok) recordProviderSuccess();
-  const { recorder } = reg();
-  if (!recorder) return;
+  const { recorder, sink } = reg();
+  if (!recorder && !sink) return;
   try {
-    const cost = event.costMicroUsd ?? estimateCostMicroUsd(event.model, event);
-    recorder({ ...event, inputTokens: Math.max(0, Math.round(event.inputTokens)), outputTokens: Math.max(0, Math.round(event.outputTokens)), costMicroUsd: Math.max(0, Math.round(cost)) });
+    const cost = Math.max(0, Math.round(event.costMicroUsd ?? estimateCostMicroUsd(event.model, event)));
+    recorder?.({ ...event, inputTokens: Math.max(0, Math.round(event.inputTokens)), outputTokens: Math.max(0, Math.round(event.outputTokens)), costMicroUsd: cost });
+    if (sink && event.profileId && cost > 0 && event.feature !== "images") sink(event.profileId, cost);
   } catch {
     /* the ledger must never break a request */
   }
 }
 
-/** Refuses (AiBlockedError) when the registered gate says this caller's AI is paused. No gate or no identity: allowed. */
+/**
+ * Refuses when the registered gate says this caller's AI is paused (AiBlockedError), then when the registered budget
+ * check denies (AiLimitError; the answer is cached per profile for five seconds). No gate or no identity: allowed.
+ */
 export async function assertAiAllowed(who: UsageWho): Promise<void> {
-  const { gate } = reg();
-  if (!gate || (!who.userId && !who.profileId)) return;
-  await gate(who);
+  const { gate, budget, budgetCache } = reg();
+  if (!who.userId && !who.profileId) return;
+  if (gate) await gate(who);
+  if (!budget || !who.profileId) return;
+  const hit = budgetCache.get(who.profileId);
+  let result: LimitResult;
+  if (hit && Date.now() - hit.at < BUDGET_TTL_MS) result = hit.result;
+  else {
+    // A check that itself fails is a denial: the counter cannot be trusted.
+    result = await budget(who).catch((): LimitResult => ({ ok: false, kind: "unavailable", retryAfterSec: 60 }));
+    if (budgetCache.size > 5_000) budgetCache.clear();
+    budgetCache.set(who.profileId, { at: Date.now(), result });
+  }
+  if (!result.ok) throw new AiLimitError(result);
 }
 
 /** Rough token count for text (about four characters per token). For paths where the provider reports none. */
