@@ -4,7 +4,7 @@ export type { ActiveTask, ChatDataParts, ChatRequestBody, MessageMetadata } from
 export type { ChatTools, ChatUIMessage } from "../tools";
 export { CHECK_LABELS, isSkippedOutput, needsUserInput, NEEDS_DETAILS_LABEL, RESEARCH_SKIPPED_LABEL, HIDDEN_OUTPUT_TOOLS, isToolError, TOOL_LABELS, toolLabel, type ToolLabel, type ToolState } from "./labels";
 export { groupChatsByDate, type HistoryGroupLabel } from "./history-groups";
-export { collapseToolRuns, type ToolGroup } from "./tool-runs";
+export { collapseToolRuns, dropRetriedInputErrors, type ToolGroup } from "./tool-runs";
 export { NOTICE, RETRYABLE, type Outcome } from "../outcome";
 export { QUICK_LINKS, type QuickLinkKey } from "./quick-links";
 export {

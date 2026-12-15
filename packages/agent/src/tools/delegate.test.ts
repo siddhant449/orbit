@@ -5,7 +5,7 @@ import { CLAIMS_NOT_CHECKED_LINE } from "../specialists/claims";
 import type { HandoffEnvelope, PostWriting } from "../specialists/envelope";
 import { cleanup, fakeAi, testContext } from "../test/fixtures";
 import type { WriterBlock } from "../writing/render";
-import { delegateWritingRun } from "./delegate";
+import { delegateTools, delegateWritingRun } from "./delegate";
 
 let ctx: TurnContext;
 beforeEach(async () => {
@@ -100,5 +100,22 @@ describe("delegateWriting claims reviewer", () => {
     const out = await run();
     expect(out.payload.readiness).toBe("needs-user-input");
     expect(out.payload.draft).toBe("");
+  });
+});
+
+describe("delegate tool inputs", () => {
+  const writing = { request: "Write a LinkedIn post about what our launch taught us about pricing.", personalDetails: null, overrides: null, chosenHook: null, templateSlug: null };
+
+  it("delegateWriting needs no `specialty`: there is only one kind of writer, so a call without it is valid", () => {
+    const schema = delegateTools(ctx).delegateWriting.inputSchema as unknown as { safeParse(v: unknown): { success: boolean } };
+    expect(schema.safeParse(writing).success).toBe(true);
+    // Older callers and saved transcripts still send it; it is ignored, not rejected.
+    expect(schema.safeParse({ ...writing, specialty: "post" }).success).toBe(true);
+    expect(schema.safeParse({ ...writing, specialty: "linkedin-post" }).success).toBe(true);
+  });
+
+  it("delegateEditing needs no `specialty` either", () => {
+    const schema = delegateTools(ctx).delegateEditing.inputSchema as unknown as { shape: Record<string, unknown> };
+    expect(Object.keys(schema.shape)).not.toContain("specialty");
   });
 });

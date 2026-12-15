@@ -352,8 +352,9 @@ export function delegateTools(ctx: TurnContext) {
       description:
         "Ask the writing specialist, who already has the user's voice, writing style, rules, identity and strategy, to draft a new LinkedIn post. Write a clear brief in `request`: the topic, the angle, the audience, the format if the user named one, and the specific facts, stories and numbers from memory or the knowledge base the post should use. Returns a handoff (readiness, title, missing facts). Then call createDocument with this call's id; never retype the draft. For hook variations or openings use generateHooks instead.",
       inputSchema: z.object({
+        // No `specialty` field: each tool has one specialist. A required field with a single legal value only gave the
+        // model a way to make an invalid call (it left it out), which showed the user a failed writer step.
         request: z.string().min(REQUEST_MIN).max(REQUEST_MAX),
-        specialty: z.enum(["post"]),
         personalDetails: z.enum(["allowed", "none"]).nullable().describe('"none" when the user said to skip personal details or personal anecdotes; otherwise "allowed" or null.'),
         overrides: OverridesSchema.nullable().describe("Only when the user's latest message asks to allow something their saved rules forbid for this one post (emoji, hashtags, dashes, a P.S., links). Otherwise null. The server ignores an override the user did not ask for."),
         chosenHook: z.object({ text: z.string(), spine: SpineSchema.nullable() }).nullable().describe("The hook the user picked, when they picked one."),
@@ -368,7 +369,6 @@ export function delegateTools(ctx: TurnContext) {
         "Ask the editing specialist for a final review of the open post before the user publishes it: a score, issues with quotes, and 8 server-run checks (length, hook length, hashtags, banned words, placeholders, markdown, links, emoji). It changes nothing; offer fixes with updateDocument or proposeDocumentEdits afterwards. Say in `request` what the user wants checked.",
       inputSchema: z.object({
         request: z.string().min(1).max(REQUEST_MAX),
-        specialty: z.enum(["final-review"]),
       }),
       execute: ({ request }, { toolCallId, abortSignal }) => delegateEditingRun(ctx, { request }, toolCallId, abortSignal),
       toModelOutput: ({ output }) => specialistModelOutput(output, "editing specialist"),

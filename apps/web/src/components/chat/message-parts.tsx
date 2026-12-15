@@ -1,7 +1,7 @@
 "use client";
 
 import { lazy, memo, Suspense } from "react";
-import { collapseToolRuns, parseOptionsPanel, stripCitations, parseProposal, type ChatUIMessage, type Proposal } from "@brandloop/agent/client";
+import { collapseToolRuns, dropRetriedInputErrors, parseOptionsPanel, stripCitations, parseProposal, type ChatUIMessage, type Proposal } from "@brandloop/agent/client";
 import type { EditVisualOutput, ProposeVisualOutput, SuggestVisualsOutput } from "@brandloop/agent";
 import { cn } from "@brandloop/ui";
 import { AnalysisCard, analysisOf } from "./analysis-card";
@@ -47,8 +47,9 @@ const isToolPart = (p: { type: string }) => p.type.startsWith("tool-") || p.type
  * (decision D6), then the post card, edit proposals and memory confirmations.
  */
 export function MessageParts({ message, streaming, optionAnswer = null }: { message: ChatUIMessage; streaming: boolean; optionAnswer?: string | null }) {
-  const visible = (message.parts as Part[]).filter(
-    (p) => p.type === "text" || p.type === "step-start" || isToolPart(p),
+  // A call the model got wrong and then corrected itself is not shown as a failed step.
+  const visible = dropRetriedInputErrors(
+    (message.parts as Part[]).filter((p) => p.type === "text" || p.type === "step-start" || isToolPart(p)),
   );
   const items = collapseToolRuns(visible as { type: string }[], 1);
   // Only the newest text block carries the caret.
