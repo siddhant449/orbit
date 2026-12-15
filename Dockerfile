@@ -19,9 +19,15 @@ COPY . .
 # Prisma's config reads DATABASE_URL even to generate the client. Nothing connects during the build.
 ENV DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build
 RUN pnpm install --frozen-lockfile --offline
-# The only value compiled into the browser bundle. It is public by design (Clerk's publishable key).
+# The only values compiled into the browser bundle. All are public by design (Clerk's publishable key and page paths).
 ARG NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
-ENV NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY
+ARG NEXT_PUBLIC_CLERK_SIGN_IN_URL=/sign-in
+ARG NEXT_PUBLIC_CLERK_SIGN_UP_URL=/sign-up
+ARG NEXT_PUBLIC_CLERK_KEYLESS_DISABLED=1
+ENV NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY=$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY \
+  NEXT_PUBLIC_CLERK_SIGN_IN_URL=$NEXT_PUBLIC_CLERK_SIGN_IN_URL \
+  NEXT_PUBLIC_CLERK_SIGN_UP_URL=$NEXT_PUBLIC_CLERK_SIGN_UP_URL \
+  NEXT_PUBLIC_CLERK_KEYLESS_DISABLED=$NEXT_PUBLIC_CLERK_KEYLESS_DISABLED
 RUN test -n "$NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY" || (echo "Set NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY as a build variable" && exit 1)
 RUN pnpm --filter @brandloop/web build
 
