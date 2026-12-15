@@ -1,6 +1,8 @@
 # Orbit as one always-on container (Railway, Fly, Render or any Docker host).
 # The app runs with `next start` from apps/web, not a standalone bundle: the document parser is a worker
 # thread loaded by file path (packages/knowledge/src/extract/*.mjs), which needs the workspace on disk.
+# Host settings live on the host, not in this repo: one replica (stream state and background jobs are in process),
+# health check on /api/health, a volume for STORAGE_LOCAL_ROOT, and a daily call to /api/cron/daily with CRON_SECRET.
 
 FROM node:22-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH NEXT_TELEMETRY_DISABLED=1 CI=1
