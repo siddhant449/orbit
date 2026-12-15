@@ -53,7 +53,8 @@ test("challenge: start screen, then the stored 30-day calendar with missed days 
   await other.click();
   await expect(other).toHaveAttribute("aria-pressed", "true");
   await expect(formatHeading).not.toHaveText(before ?? "");
-  await page.getByRole("button", { name: /^Day 1 · Missed/ }).click();
+  // The first missed day, whichever it is: day 1 is a rest day when the start date falls on one.
+  await page.getByRole("button", { name: /^Day \d+ · Missed/ }).first().click();
   await expect(page.getByRole("button", { name: "Catch up", exact: true }).first()).toBeVisible();
 
   await axeBothThemes(page);

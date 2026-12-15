@@ -38,13 +38,15 @@ test.describe("signed out", () => {
     await expect(page).toHaveURL(/\/sign-in/);
   });
 
-  // Reduced motion + networkidle, as the old marketing suite: axe must not sample a reveal mid-animation.
+  // Reduced motion, so axe never samples a reveal mid-animation. Not "networkidle": Clerk's bot-protection probes keep
+  // polling a third-party host for as long as the page is open, so the network never goes idle.
   for (const width of [1440, 390]) {
     test(`/welcome at ${width}: axe has no serious or critical issues, no horizontal scroll`, async ({ page }) => {
       await page.emulateMedia({ reducedMotion: "reduce" });
       await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
-      await page.goto("/welcome", { waitUntil: "networkidle" });
+      await page.goto("/welcome", { waitUntil: "load" });
       await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+      await page.evaluate(() => document.fonts.ready);
       await expectNoHorizontalScroll(page);
       await axeCheck(page);
     });
