@@ -3,7 +3,7 @@ import { APICallError } from "ai";
 import { prisma } from "@brandloop/db";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { WriterBlock } from "../../src/writing/render";
-import { EVAL_NOW, ProviderStopError, generateCase } from "./generate";
+import { EVAL_NOW, ProviderStopError, generateCase, turnSeed } from "./generate";
 import { RESEARCH_FIXTURE } from "./research-fixture";
 import { removePersona, seedPersona, type SeededPersona } from "./seed";
 import { personaIdentity, type EvalCase, type Persona } from "./types";
@@ -120,5 +120,13 @@ describe("generateCase", () => {
 
   it("uses one fixed date for every case, so two runs see the same 'today'", () => {
     expect(EVAL_NOW.toISOString()).toBe("2026-12-01T09:00:00.000Z");
+  });
+});
+
+describe("turnSeed", () => {
+  it("is fixed for a post within a run and different in another run, so two runs do not share their template picks", () => {
+    expect(turnSeed(3, "a-story-1", 1)).toBe(turnSeed(3, "a-story-1", 1));
+    expect(turnSeed(3, "a-story-1", 1)).not.toBe(turnSeed(4, "a-story-1", 1));
+    expect(turnSeed(3, "a-story-1", 1)).not.toBe(turnSeed(3, "a-story-1", 2));
   });
 });

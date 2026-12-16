@@ -88,3 +88,16 @@ describe("checkPost", () => {
     expect(res.aiTells).toBe(0);
   });
 });
+
+describe("checkPost dates", () => {
+  it("lists a date that is in neither the request nor the material, in a post that used no research", () => {
+    const res = check(record({ text: "The queue had 40 open tickets on Monday.\n\nOn 14 March the team changed who sorts new tickets.\n\nBy Friday it had 6." }));
+    expect(res.untracedNumbers).toEqual(["14 March"]);
+  });
+
+  it("accepts a date the person gave", () => {
+    const text = "The queue had 40 open tickets on Monday.\n\nOn 14 March one person started sorting new tickets.\n\nBy Friday it had 6.";
+    const res = checkPost({ record: record({ text }), persona, c: aCase(), rules, material: `${material}\nThe change was made on 14 March.` });
+    expect(res.untracedNumbers).toEqual([]);
+  });
+});

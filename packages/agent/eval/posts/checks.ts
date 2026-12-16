@@ -32,7 +32,8 @@ export function checkPost(input: { record: GeneratedRecord; persona: Persona; c:
   const { metrics, violations } = lintPost(record.text, rules, {
     postType: null,
     groundingText: material,
-    researchDates: c.research ? RESEARCH_FIXTURE.items.flatMap((i) => [i.published, i.eventDate]).filter((d): d is string => Boolean(d)) : null,
+    // Never null: a date nobody gave is an invented fact in any post, not only in one that used research.
+    researchDates: c.research ? RESEARCH_FIXTURE.items.flatMap((i) => [i.published, i.eventDate]).filter((d): d is string => Boolean(d)) : [],
     personalDetails: c.personalDetails,
   });
   const hard = violations.filter((v) => v.level === "hard");

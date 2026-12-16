@@ -4,8 +4,9 @@
  * model until the caller has seen the estimate and passed --yes.
  */
 import { estimateCostMicroUsd, type AiClient, type Embedder } from "@brandloop/ai";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { calibrationReport, pickForRating, ratingKey } from "./calibrate";
 import { CASES } from "./cases";
 import { checkPost } from "./checks";
@@ -27,6 +28,8 @@ export type RunOptions = {
   subset: boolean;
   judgeModel: string;
   writerModel: string;
+  /** Every model the writing path is set to use, by alias. */
+  models?: string;
   gitSha: string;
   /** Finish this existing run instead of starting a new one. */
   resume?: number;
@@ -49,6 +52,30 @@ export type RunDeps = {
 };
 
 const key = (p: { caseId: string; sample: number }) => `${p.caseId}:${p.sample}`;
+
+/**
+ * The commit the packages are at, with a mark of any uncommitted change to them: a run is only as comparable as the
+ * code that made it is known. Looks at `packages` only, so the report this command rewrites is not a change.
+ */
+export function codeVersion(git: (args: string[]) => string): string {
+  try {
+    const head = git(["rev-parse", "--short", "HEAD"]).trim();
+    const changed = git(["status", "--porcelain", "--", "packages"]);
+    if (!changed.trim()) return head;
+    const diff = git(["diff", "HEAD", "--", "packages"]);
+    return `${head}+${createHash("sha256").update(changed).update(diff).digest("hex").slice(0, 6)}`;
+  } catch {
+    return "unknown";
+  }
+}
+
+/** Run folders live in the main checkout's .recon, which every worktree shares and which is never committed. */
+export function defaultRunDir(gitCommonDir: string | null, checkout: string): string {
+  return join(gitCommonDir ? dirname(gitCommonDir) : checkout, ".recon", "eval-posts");
+}
+
+const fixtureMark = (cases: EvalCase[], personas: Persona[]) =>
+  createHash("sha256").update(JSON.stringify([cases, personas.filter((p) => cases.some((c) => c.personaId === p.id))])).digest("hex").slice(0, 12);
 const runDir = (dir: string, n: number) => join(dir, `run-${n}`);
 const safeName = (id: string) => id.replace(/[^A-Za-z0-9._-]/g, "_");
 const readJson = <T,>(file: string): T => JSON.parse(readFileSync(file, "utf8")) as T;
@@ -149,17 +176,24 @@ export async function runPosts(opts: RunOptions, deps: RunDeps): Promise<RunFile
   const allCases = deps.cases ?? CASES;
   const cases = opts.subset ? allCases.filter((c) => c.subset) : allCases;
   const order = new Map(cases.flatMap((c, i) => SAMPLES.map((s) => [key({ caseId: c.id, sample: s }), i * 2 + s] as const)));
+  const fixtures = fixtureMark(cases, personas);
 
   let run: RunFile;
   if (opts.resume !== undefined) {
     run = loadRun(opts.dir, opts.resume);
     if (run.subset !== opts.subset) throw new Error(`Run ${run.run} was made with ${run.subset ? "the subset" : "the full set"}; resume it with${run.subset ? "" : "out"} --subset.`);
-    // The run keeps the models it started with, so its numbers stay comparable with themselves.
+    // A resumed run is one run: the same code, models and cases from its first post to its last.
+    const changed = [
+      run.gitSha !== opts.gitSha ? `the code (${run.gitSha} then, ${opts.gitSha} now)` : "",
+      run.writerModel !== opts.writerModel || (run.models !== undefined && opts.models !== undefined && run.models !== opts.models) ? "the writer's models" : "",
+      run.fixtures !== undefined && run.fixtures !== fixtures ? "the cases or personas" : "",
+    ].filter(Boolean);
+    if (changed.length) throw new Error(`Run ${run.run} cannot be resumed: ${changed.join(" and ")} changed since it started, and a resumed run would mix two versions under one number. Start a new run instead.`);
     run.posts = run.posts.filter((p) => order.has(key(p)));
   } else {
     mkdirSync(opts.dir, { recursive: true });
     const taken = readdirSync(opts.dir).map((n) => Number(/^run-(\d+)$/.exec(n)?.[1])).filter(Number.isFinite);
-    run = { run: taken.length ? Math.max(...taken) + 1 : 1, startedAt: new Date().toISOString(), gitSha: opts.gitSha, writerModel: opts.writerModel, judgeModel: opts.judgeModel, subset: opts.subset, posts: [] };
+    run = { run: taken.length ? Math.max(...taken) + 1 : 1, startedAt: new Date().toISOString(), gitSha: opts.gitSha, writerModel: opts.writerModel, judgeModel: opts.judgeModel, subset: opts.subset, expected: cases.length * SAMPLES.length, fixtures, models: opts.models, posts: [] };
   }
   const folder = runDir(opts.dir, run.run);
   mkdirSync(folder, { recursive: true });
@@ -173,8 +207,8 @@ export async function runPosts(opts: RunOptions, deps: RunDeps): Promise<RunFile
   type Job = { c: EvalCase; sample: 1 | 2; existing: PostRecord | null };
   const jobs: Job[] = cases.flatMap((c) =>
     SAMPLES.map((sample): Job => ({ c, sample, existing: have.get(key({ caseId: c.id, sample })) ?? null })).filter(
-      // Missing, or written but never scored.
-      (j) => !j.existing || (j.existing.status === "post" && !j.existing.scores),
+      // Missing, failed (a rate limit, an outage or a timeout: worth one more try), or written but never scored.
+      (j) => !j.existing || j.existing.status === "failed" || (j.existing.status === "post" && !j.existing.scores),
     ),
   );
   if (jobs.length === 0) {
@@ -186,7 +220,7 @@ export async function runPosts(opts: RunOptions, deps: RunDeps): Promise<RunFile
   const state: { stop: "quota" | "auth" | null } = { stop: null };
   const judge = watchProvider(deps.judge, state);
   // A post that is already written, with its material saved, only needs the judge: nobody is seeded for it.
-  const judgeOnly = (j: Job) => Boolean(j.existing && typeof materials[key(j.existing)] === "string");
+  const judgeOnly = (j: Job) => Boolean(j.existing && j.existing.status === "post" && typeof materials[key(j.existing)] === "string");
   const needed = personas.filter((p) => jobs.some((j) => j.c.personaId === p.id && !judgeOnly(j)));
   const missing = [...new Set(jobs.map((j) => j.c.personaId))].filter((id) => !personas.some((p) => p.id === id));
   if (missing.length) throw new Error(`No persona for: ${missing.join(", ")}.`);
@@ -211,7 +245,7 @@ export async function runPosts(opts: RunOptions, deps: RunDeps): Promise<RunFile
         material = materials[key(existing)]!;
       } else {
         const s = seeded.get(persona.id)!;
-        const generated = existing ?? (await generateCase({ ai: deps.ai, embedder: deps.embedder }, s, persona, c, sample));
+        const generated = existing && existing.status !== "failed" ? existing : await generateCase({ ai: deps.ai, embedder: deps.embedder }, s, persona, c, sample, run.run);
         const built = await caseMaterial(s, c, deps.embedder);
         material = built.material;
         record = { ...generated, checks: checkPost({ record: generated, persona, c, rules: built.rules, material }), scores: null };
@@ -341,7 +375,23 @@ export type CliIo = {
   deps: (judgeModel: string) => RunDeps;
   /** True once the user has pressed Ctrl+C. */
   shouldStop?: () => boolean;
+  /** Every model the writing path is set to use, by alias. */
+  models?: string;
 };
+
+const keysOf = (run: RunFile) => run.posts.map(key).sort().join("|");
+const unfinished = (run: RunFile) =>
+  run.expected !== undefined && run.posts.length < run.expected ? `Run ${run.run} is not finished (${run.posts.length} of ${run.expected} posts). Finish it with --resume ${run.run} --yes before comparing.` : null;
+
+/** Why two runs cannot be set side by side, or null. An unfinished run holds an easier or harder mix of requests, so its average means something else. */
+function notComparable(base: RunFile, other: RunFile, label: string): string | null {
+  const open = unfinished(base) ?? unfinished(other);
+  if (open) return open;
+  if (other.judgeModel !== base.judgeModel) return `Run ${base.run} was judged by ${base.judgeModel} and the ${label} (run ${other.run}) by ${other.judgeModel}: scores from different judges cannot be compared.`;
+  const otherSet = base.fixtures !== undefined && other.fixtures !== undefined && base.fixtures !== other.fixtures;
+  if (other.subset !== base.subset || otherSet || keysOf(other) !== keysOf(base)) return `Run ${base.run} and the ${label} (run ${other.run}) do not hold the same posts for the same cases, so their scores cannot be compared.`;
+  return null;
+}
 
 export const REPORT_HEADER = "## Post quality\n\nScores from `pnpm --filter @brandloop/agent eval:posts` (packages/agent/eval/posts). The block between the markers is rewritten by the command; post text never leaves the local run folders.";
 
@@ -394,9 +444,10 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
       if (!noiseRuns || noiseRuns.length !== 2) return io.log("--compare needs --noise <a> <b>: the two baseline runs that show how much two identical runs differ."), 1;
       const [base, cand, na, nb] = [baseN!, candN!, noiseRuns[0]!, noiseRuns[1]!].map((n) => loadRun(io.dir, n));
       for (const [label, other] of [["candidate", cand!], ["first noise run", na!], ["second noise run", nb!]] as const) {
-        if (other.judgeModel !== base!.judgeModel) return io.log(`Run ${base!.run} was judged by ${base!.judgeModel} and the ${label} (run ${other.run}) by ${other.judgeModel}: scores from different judges cannot be compared.`), 1;
-        if (other.subset !== base!.subset) return io.log(`Run ${base!.run} and the ${label} (run ${other.run}) used different sets of cases and cannot be compared.`), 1;
+        const why = notComparable(base!, other, label);
+        if (why) return io.log(why), 1;
       }
+      if (na!.run === nb!.run) return io.log("--noise needs two different runs of the same code: one run cannot show how much two runs differ."), 1;
       const noise = noiseBand(summarize(na!), summarize(nb!));
       const [b, c] = [summarize(base!), summarize(cand!)];
       const v = verdict(b, c, noise);
@@ -406,8 +457,11 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
       return 0;
     }
     if (values.has("--noise")) {
-      const [a, b] = runNumbers("--noise")!.map((n) => summarize(loadRun(io.dir, n)));
-      const noise = noiseBand(a!, b!);
+      const [ra, rb] = runNumbers("--noise")!.map((n) => loadRun(io.dir, n));
+      if (ra!.run === rb!.run) return io.log("--noise needs two different runs of the same code: one run cannot show how much two runs differ."), 1;
+      const why = notComparable(ra!, rb!, "second run");
+      if (why) return io.log(why), 1;
+      const noise = noiseBand(summarize(ra!), summarize(rb!));
       io.log(`Noise between the two runs: overall ${noise.overall.toFixed(2)}.`);
       io.log(CRITERIA.map((k) => `${k} ${noise.byCriterion[k].toFixed(2)}`).join(", "));
       return 0;
@@ -463,14 +517,14 @@ export async function main(argv: string[], io: CliIo): Promise<number> {
     const resumed = resume !== undefined ? loadRun(io.dir, resume) : null;
     const set = resumed ? resumed.subset : subset;
     const full = estimateRun({ subset: set, writerModel: io.writerModel, judgeModel: resumed?.judgeModel ?? judgeModel }, { measured });
-    const remaining = resumed ? Math.max(0, full.posts - resumed.posts.filter((p) => p.status !== "post" || p.scores).length) : full.posts;
+    const remaining = resumed ? Math.max(0, full.posts - resumed.posts.filter((p) => p.status === "asked" || (p.status === "post" && p.scores)).length) : full.posts;
     const estimate = resumed ? estimateRun({ subset: set, writerModel: io.writerModel, judgeModel: resumed.judgeModel, posts: remaining }, { measured }) : full;
     io.log(resumed ? `Resuming run ${resumed.run}: ${remaining} posts left.` : `New ${set ? "subset" : "full"} run.`);
     for (const line of estimateLines(estimate, io.writerModel, resumed?.judgeModel ?? judgeModel)) io.log(line);
     if (flags.has("--estimate")) return 0;
     if (!flags.has("--yes")) return io.log("Nothing was sent. Add --yes to start."), 2;
 
-    const run = await runPosts({ dir: io.dir, subset: set, judgeModel: resumed?.judgeModel ?? judgeModel, writerModel: io.writerModel, gitSha: io.gitSha(), resume }, { ...io.deps(resumed?.judgeModel ?? judgeModel), log: io.log, shouldStop: io.shouldStop });
+    const run = await runPosts({ dir: io.dir, subset: set, judgeModel: resumed?.judgeModel ?? judgeModel, writerModel: io.writerModel, models: io.models, gitSha: io.gitSha(), resume }, { ...io.deps(resumed?.judgeModel ?? judgeModel), log: io.log, shouldStop: io.shouldStop });
     const s = summarize(run);
     io.log(`Run ${run.run} done: overall ${s.overall.toFixed(2)} over ${s.judged} scored posts; ${s.asked} asked a question, ${s.failed} failed, ${s.unjudged} not scored.`);
     io.log(`Gates: ${s.gates.hardViolations} hard rules broken, ${s.gates.untracedNumbers} untraced numbers, ${s.gates.wrongBehaviour} wrong behaviour, ${s.gates.firstPersonClaims} personal claims.`);

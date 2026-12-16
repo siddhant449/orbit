@@ -48,19 +48,27 @@ function observed(ai: AiClient, meter: Meter): AiClient {
   };
 }
 
+/**
+ * The chat id of one generated post, which is also the seed of its template pick. Fixed within a run, so a resumed run
+ * picks as it did before; different between runs, as it is between two real chats, so the noise band between two
+ * baseline runs includes the spread that template picks cause.
+ */
+export const turnSeed = (run: number, caseId: string, sample: number) => `evalposts:${run}:${caseId}:${sample}`;
+
 export async function generateCase(
   deps: { ai: AiClient; embedder: Embedder | null },
   seeded: SeededPersona,
   persona: Persona,
   c: EvalCase,
   sample: 1 | 2,
+  run = 0,
 ): Promise<GeneratedRecord> {
   const meter: Meter = { input: 0, output: 0, stop: null };
-  const id = `evalposts:${c.id}:${sample}`;
+  const id = turnSeed(run, c.id, sample);
   const ctx: TurnContext = {
     profileId: seeded.profileId,
     userId: seeded.userId,
-    // Also the seed of the template pick: the same case and sample pick the same template in every run.
+    // Also the seed of the template pick (see turnSeed).
     chatId: id,
     runId: `run:${id}`,
     requestMessageId: `msg:${id}`,

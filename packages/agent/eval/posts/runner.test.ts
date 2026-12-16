@@ -8,7 +8,7 @@ import { afterAll, afterEach, describe, expect, it } from "vitest";
 import type { WriterBlock } from "../../src/writing/render";
 import { ProviderStopError } from "./generate";
 import type { RunFile } from "./report";
-import { RunInterrupted, estimateRun, main, runPosts, type CliIo, type RunDeps, type RunOptions } from "./runner";
+import { RunInterrupted, codeVersion, defaultRunDir, estimateRun, main, runPosts, type CliIo, type RunDeps, type RunOptions } from "./runner";
 import { removePersona } from "./seed";
 import { CRITERIA, personaIdentity, type Criterion, type EvalCase, type JudgeScores, type Persona, type PostRecord } from "./types";
 
@@ -38,7 +38,7 @@ const SUBSET_POSTS = 6;
 const SLOW = 180_000;
 
 /** A finished run written straight to disk, for the commands that only read run folders. */
-function savedRun(dir: string, n: number, score: number, judgeModel = "judge-one"): RunFile {
+function savedRun(dir: string, n: number, score: number, judgeModel = "judge-one", edit: (run: RunFile) => void = () => {}): RunFile {
   const posts: PostRecord[] = CASES.filter((c) => c.subset).flatMap((c) =>
     ([1, 2] as const).map((sample): PostRecord => ({
       caseId: c.id, personaId: c.personaId, kind: c.kind, sample, status: "post", text: `Saved post for ${c.id}, sample ${sample}.\n\nSecond block.`, questions: [], findings: [], ms: 1000, tokens: { input: 900, output: 100 },
@@ -46,7 +46,8 @@ function savedRun(dir: string, n: number, score: number, judgeModel = "judge-one
       scores: { criteria: Object.fromEntries(CRITERIA.map((k) => [k, score])) as Record<Criterion, number>, overall: score, weakest: "hook", note: "Saved.", passes: 2 },
     })),
   );
-  const run: RunFile = { run: n, startedAt: "2026-12-16T10:00:00.000Z", gitSha: "abc1234", writerModel: "writer-one", judgeModel, subset: true, posts };
+  const run: RunFile = { run: n, startedAt: "2026-12-16T10:00:00.000Z", gitSha: "abc1234", writerModel: "writer-one", judgeModel, subset: true, expected: posts.length, posts };
+  edit(run);
   mkdirSync(join(dir, `run-${n}`), { recursive: true });
   writeFileSync(join(dir, `run-${n}`, "posts.json"), JSON.stringify(run));
   writeFileSync(join(dir, `run-${n}`, "materials.json"), JSON.stringify(Object.fromEntries(posts.map((p) => [`${p.caseId}:${p.sample}`, "Saved material."]))));
@@ -66,8 +67,8 @@ type Call = { system: string; prompt: string };
 const isReview = (c: Call) => c.system.includes("You check a LinkedIn post for claims");
 const quota = () => new APICallError({ message: "no quota", url: "https://api.example.test/v1", requestBodyValues: {}, statusCode: 429, responseBody: JSON.stringify({ error: { code: "insufficient_quota", message: "no quota" } }) });
 
-/** A writer that drafts every request; `failFrom` makes its nth and later drafts hit a quota error. */
-function writer(failFrom = Infinity) {
+/** A writer that drafts every request; `failFrom` makes its nth and later drafts fail (with a quota error unless told otherwise). */
+function writer(failFrom = Infinity, error: () => Error = quota) {
   const calls: Call[] = [];
   const drafts: string[] = [];
   const ai = {
@@ -75,7 +76,7 @@ function writer(failFrom = Infinity) {
       calls.push(opts);
       if (isReview(opts)) return { claims: [] };
       const subject = /subject number (\d+)/.exec(opts.prompt)?.[1] ?? "?";
-      if (drafts.length + 1 >= failFrom) throw quota();
+      if (drafts.length + 1 >= failFrom) throw error();
       drafts.push(subject);
       return READY;
     },
@@ -194,6 +195,26 @@ describe("runPosts", () => {
     expect(again.posts.every((p) => p.scores?.overall === 5 && !p.unjudged)).toBe(true);
     expect(again.posts.every((p) => p.checks.metrics !== null)).toBe(true);
   }, SLOW);
+
+  it("on resume, writes again a post whose writing failed the first time", async () => {
+    const dir = tmp();
+    const first = await runPosts(options(dir), deps(writer(3, () => new Error("upstream 503"))));
+    expect(first.posts.filter((p) => p.status === "failed")).toHaveLength(SUBSET_POSTS - 2);
+    const w = writer();
+    const again = await runPosts(options(dir, { resume: 1 }), deps(w));
+    expect(w.drafts).toHaveLength(SUBSET_POSTS - 2);
+    expect(again.posts.filter((p) => p.status === "failed")).toHaveLength(0);
+    expect(again.posts).toHaveLength(SUBSET_POSTS);
+  }, SLOW);
+
+  it("refuses to resume when the code, the writer's models or the cases changed since the run started", async () => {
+    const dir = tmp();
+    savedRun(dir, 1, 3, "judge-one", (run) => void (run.posts = run.posts.slice(0, 2)));
+    await expect(runPosts(options(dir, { resume: 1, gitSha: "def5678" }), deps())).rejects.toThrow(/the code \(abc1234 then, def5678 now\)/);
+    await expect(runPosts(options(dir, { resume: 1, writerModel: "writer-two" }), deps())).rejects.toThrow(/models/i);
+    savedRun(dir, 2, 3, "judge-one", (run) => void (run.fixtures = "an-older-set"));
+    await expect(runPosts(options(dir, { resume: 2 }), deps())).rejects.toThrow(/cases or personas/i);
+  });
 
   it("stops cleanly when asked to (Ctrl+C): the post in hand is finished and saved, no new one starts, users are removed", async () => {
     const dir = tmp();
@@ -321,6 +342,35 @@ describe("the command", () => {
     expect(same.built()).toBe(0);
   });
 
+  it("--compare refuses a run that is unfinished or holds different posts, and --noise needs two different runs", async () => {
+    const dir = tmp();
+    savedRun(dir, 1, 3);
+    savedRun(dir, 2, 3);
+    // A candidate stopped early: only its first posts exist, and they happen to score well.
+    savedRun(dir, 3, 5, "judge-one", (run) => void (run.posts = run.posts.slice(0, 2)));
+    const unfinished = cli(dir);
+    expect(await main(["--compare", "1", "3", "--noise", "1", "2"], unfinished.io)).toBe(1);
+    expect(unfinished.out()).toMatch(/not finished/i);
+    expect(unfinished.out()).toMatch(/--resume 3/);
+    expect(unfinished.out()).not.toMatch(/keep/i);
+
+    savedRun(dir, 4, 5, "judge-one", (run) => {
+      run.posts = run.posts.slice(2);
+      run.expected = run.posts.length;
+    });
+    const different = cli(dir);
+    expect(await main(["--compare", "1", "4", "--noise", "1", "2"], different.io)).toBe(1);
+    expect(different.out()).toMatch(/same posts/i);
+    expect(different.out()).not.toMatch(/keep/i);
+
+    const once = cli(dir);
+    expect(await main(["--noise", "1", "1"], once.io)).toBe(1);
+    expect(once.out()).toMatch(/two different runs/i);
+    const mixed = cli(dir);
+    expect(await main(["--noise", "1", "3"], mixed.io)).toBe(1);
+    expect(mixed.out()).toMatch(/not finished/i);
+  });
+
   it("--compare refuses runs that cannot be compared, and commands that name a missing run", async () => {
     const dir = tmp();
     savedRun(dir, 1, 3);
@@ -357,5 +407,37 @@ describe("the command", () => {
     expect(existsSync(join(dir, "report.md"))).toBe(true);
     expect(readFileSync(join(dir, "report.md"), "utf8")).toMatch(/\| 1 \|/);
     expect(c.built()).toBe(0);
+  });
+});
+
+describe("codeVersion", () => {
+  const git = (status: string, diff = "") => (args: string[]) => (args[0] === "rev-parse" ? "abc1234\n" : args[0] === "status" ? status : diff);
+
+  it("is the commit when the packages are unchanged, and the commit with a mark of the changes when they are not", () => {
+    expect(codeVersion(git(""))).toBe("abc1234");
+    const a = codeVersion(git(" M packages/agent/src/x.ts\n", "diff one"));
+    expect(a).toMatch(/^abc1234\+[0-9a-f]{6}$/);
+    expect(codeVersion(git(" M packages/agent/src/x.ts\n", "diff one"))).toBe(a);
+    expect(codeVersion(git(" M packages/agent/src/x.ts\n", "diff two"))).not.toBe(a);
+  });
+
+  it("only looks at the packages, so the report the command rewrites does not count as a change", () => {
+    const asked: string[][] = [];
+    codeVersion((args) => (asked.push(args), args[0] === "rev-parse" ? "abc1234" : " M x"));
+    expect(asked.filter((a) => a[0] !== "rev-parse").every((a) => a.at(-1) === "packages" && a.at(-2) === "--")).toBe(true);
+  });
+
+  it("is 'unknown' outside a repository", () => {
+    expect(codeVersion(() => {
+      throw new Error("not a git repository");
+    })).toBe("unknown");
+  });
+});
+
+describe("defaultRunDir", () => {
+  it("is the main checkout's .recon folder, from the main checkout and from any worktree of it", () => {
+    expect(defaultRunDir("/x/repo/.git", "/x/repo")).toBe("/x/repo/.recon/eval-posts");
+    expect(defaultRunDir("/x/repo/.git", "/x/repo/.worktrees/a")).toBe("/x/repo/.recon/eval-posts");
+    expect(defaultRunDir(null, "/x/repo")).toBe("/x/repo/.recon/eval-posts");
   });
 });

@@ -103,11 +103,16 @@ export const JUDGE_SYSTEM = [
   "Return the nine scores and one note of at most 30 words naming the single weakest thing about the post.",
 ].join("\n");
 
-/** What the model is asked for. Ranges are checked by `PassSchema` below, so an out-of-range answer is retried, not trusted. */
-const ModelSchema = z.object({
-  scores: z.object(Object.fromEntries(CRITERIA.map((k) => [k, z.number()])) as Record<Criterion, z.ZodNumber>),
-  note: z.string(),
-});
+/**
+ * What the model is asked for, with the scores in this pass's order: a model held to a schema writes its answer in the
+ * schema's order, so a fixed schema would undo the shuffle. Ranges are checked by `PassSchema` below, so an
+ * out-of-range answer is retried, not trusted.
+ */
+const modelSchema = (order: Criterion[]) =>
+  z.object({
+    scores: z.object(Object.fromEntries(order.map((k) => [k, z.number()])) as Record<Criterion, z.ZodNumber>),
+    note: z.string(),
+  });
 const Score = z.number().int().min(1).max(5);
 const PassSchema = z.object({
   scores: z.object(Object.fromEntries(CRITERIA.map((k) => [k, Score])) as Record<Criterion, typeof Score>),
@@ -147,7 +152,7 @@ async function onePass(ai: AiClient, input: JudgeInput, order: Criterion[]): Pro
   let last = "no answer";
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const raw = await ai.json({ feature: "other", model: "generate", system: JUDGE_SYSTEM, prompt: passPrompt(input, order), schema: ModelSchema });
+      const raw = await ai.json({ feature: "other", model: "generate", system: JUDGE_SYSTEM, prompt: passPrompt(input, order), schema: modelSchema(order) });
       const parsed = PassSchema.safeParse(raw);
       if (parsed.success) return parsed.data;
       last = `scores were not whole numbers from 1 to 5 (${parsed.error.issues[0]?.path.join(".") ?? "answer"})`;

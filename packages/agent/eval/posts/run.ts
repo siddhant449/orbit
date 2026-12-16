@@ -23,12 +23,21 @@ import { prisma } from "@brandloop/db";
 import { execFileSync } from "node:child_process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { main } from "./runner";
+import { codeVersion, defaultRunDir, main } from "./runner";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const worktree = resolve(here, "../../../..");
+const git = (args: string[]) => execFileSync("git", args, { cwd: worktree, encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "ignore"] });
+const gitCommonDir = () => {
+  try {
+    return git(["rev-parse", "--path-format=absolute", "--git-common-dir"]).trim() || null;
+  } catch {
+    return null;
+  }
+};
 /** .recon lives in the main checkout, shared by every worktree and never committed: run folders hold post text. */
-const DIR = process.env.EVAL_POSTS_DIR ?? resolve(worktree, "../../.recon/eval-posts");
+const DIR = process.env.EVAL_POSTS_DIR ?? defaultRunDir(gitCommonDir(), worktree);
+const ALIASES = ["write", "generate", "extract"] as const;
 const REPORT = join(worktree, "docs/research/orbit-quality-eval.md");
 
 const redact = (text: string) => text.replace(/sk-[A-Za-z0-9_*-]+/g, "sk-***");
@@ -46,14 +55,10 @@ const code = await main(argv, {
   dir: DIR,
   env: process.env,
   log: (line) => console.log(redact(line)),
-  gitSha: () => {
-    try {
-      return execFileSync("git", ["rev-parse", "--short", "HEAD"], { cwd: worktree, encoding: "utf8" }).trim();
-    } catch {
-      return "unknown";
-    }
-  },
-  writerModel: resolveModel("generate"),
+  gitSha: () => codeVersion(git),
+  // The model that writes the post text; the other steps of the writing path are in `models`.
+  writerModel: resolveModel("write"),
+  models: ALIASES.map((a) => `${a}=${resolveModel(a)}`).join(" "),
   reportFile: REPORT,
   shouldStop: () => interrupts > 0,
   deps: (judgeModel) => {

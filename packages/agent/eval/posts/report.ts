@@ -7,7 +7,21 @@ import { ANCHORS } from "./judge";
 import { CRITERIA, REQUEST_KINDS, type Criterion, type PostRecord, type RequestKind } from "./types";
 import { openingOverlap, patternOverlap } from "./variety";
 
-export type RunFile = { run: number; startedAt: string; gitSha: string; writerModel: string; judgeModel: string; subset: boolean; posts: PostRecord[] };
+export type RunFile = {
+  run: number;
+  startedAt: string;
+  gitSha: string;
+  writerModel: string;
+  judgeModel: string;
+  subset: boolean;
+  /** How many posts the run holds when it is finished. */
+  expected?: number;
+  /** A mark of the cases and personas the run was made with. */
+  fixtures?: string;
+  /** Every model the writing path was set to use, by alias. */
+  models?: string;
+  posts: PostRecord[];
+};
 
 export type Summary = {
   /** Mean of the judged posts' overall scores, 1 to 5. 0 when nothing was judged. */

@@ -18,13 +18,13 @@ const c: EvalCase = { id: "unit-story-1", personaId: persona.id, kind: "story", 
 const input = { persona, c, material: "The queue went from 40 open tickets to 6.", samples: persona.style!.kind === "own" ? persona.style!.samplePosts : [], post: "The queue had 40 open tickets on Monday.\n\nBy Friday it had 6." };
 
 const scores = (n: number, over: Partial<Record<Criterion, number>> = {}) => ({ ...Object.fromEntries(CRITERIA.map((k) => [k, n])), ...over }) as Record<Criterion, number>;
-type Call = { system: string; prompt: string; model: string };
+type Call = { system: string; prompt: string; model: string; schema?: unknown };
 /** A judge that answers with the given outputs in turn, and records what it was asked. No schema validation, like the unit-test fake. */
 const judge = (outputs: unknown[]) => {
   const calls: Call[] = [];
   const ai = {
     json: async (opts: Call) => {
-      calls.push({ system: opts.system, prompt: opts.prompt, model: opts.model });
+      calls.push({ system: opts.system, prompt: opts.prompt, model: opts.model, schema: opts.schema });
       const out = outputs[Math.min(calls.length - 1, outputs.length - 1)];
       if (out instanceof Error) throw out;
       return out;
@@ -140,5 +140,15 @@ describe("judgePost", () => {
     const fraction = { scores: scores(4, { hook: 3.5 }), note: "n" };
     expect("unjudged" in (await judgePost(judge([missing, missing]).ai, input, "s"))).toBe(true);
     expect("unjudged" in (await judgePost(judge([fraction, fraction]).ai, input, "s"))).toBe(true);
+  });
+});
+
+describe("judgePost answer order", () => {
+  it("asks for the scores in each pass's own order, because the model writes its answer in the order it is asked for", async () => {
+    const j = judge([{ scores: scores(3), note: "n" }]);
+    await judgePost(j.ai, input, "seed-x");
+    const asked = j.calls.map((call) => Object.keys((call.schema as { shape: { scores: { shape: Record<string, unknown> } } }).shape.scores.shape));
+    expect(asked).toEqual([criteriaOrder("seed-x:1"), criteriaOrder("seed-x:2")]);
+    expect(asked[0]).not.toEqual(asked[1]);
   });
 });
