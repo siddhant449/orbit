@@ -119,6 +119,22 @@ describe("extractOwnStyle", () => {
     await expect(extractOwnStyle(fakeAi([named]).ai, profileId, voiceStyleId)).rejects.toThrow(/name/i);
   });
 
+  it("does not mistake part of an ordinary word for the owner's name, and still catches the name written as a name", async () => {
+    // A profile named "Ines": "ines" is inside "business" and "lines", which a style description uses freely.
+    const acc = await ensureAccount({ clerkId: "user_test_extract_ines", email: "extract-ines@example.test", firstName: "Ines", teamNameSuffix: " (test)" });
+    const profileId = acc.currentProfile!.id;
+    const { voiceStyleId } = await prepareOwnStyle(profileId, posts, "PASTE");
+    const ordinary = extracted({ voiceTarget: "Writes about business in short lines." });
+    ordinary.rules.rhythm.do = ["Keep lines short; business terms stay plain"];
+    await expect(extractOwnStyle(fakeAi([ordinary]).ai, profileId, voiceStyleId)).resolves.toMatchObject({ skipped: false });
+    expect((await prisma.voiceStyle.findUniqueOrThrow({ where: { id: voiceStyleId } })).status).toBe("READY");
+
+    const again = await prepareOwnStyle(profileId, [...posts, post(6)], "PASTE");
+    const named = extracted();
+    named.rules.hooks.do = ["Open the way Ines does"];
+    await expect(extractOwnStyle(fakeAi([named]).ai, profileId, again.voiceStyleId)).rejects.toThrow(/name/i);
+  });
+
   it("skips the model when the corpus is unchanged, and runs again when it changes", async () => {
     const { profileId } = await account(6);
     const { voiceStyleId } = await prepareOwnStyle(profileId, posts, "PASTE");

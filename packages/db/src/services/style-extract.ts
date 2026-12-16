@@ -68,9 +68,20 @@ function problemWith(out: ExtractedStyle, count: number, names: string[]): strin
   if (idx.length !== out.postTypes.length) return "reference posts and post types do not match";
   const rules = Object.values(out.rules).flatMap((r) => [...r.do, ...r.dont]);
   if (rules.some((r) => r.length > MAX_RULE_CHARS)) return "a rule is too long";
-  const text = [out.voiceTarget, ...rules, ...out.signatureMoves.flatMap((m) => [m.label, m.pattern, m.useWhen]), ...out.finalChecks].join("\n").toLowerCase();
-  const hit = names.find((n) => text.includes(n.toLowerCase()));
-  return hit ? "a rule uses a person's name" : null;
+  const text = [out.voiceTarget, ...rules, ...out.signatureMoves.flatMap((m) => [m.label, m.pattern, m.useWhen]), ...out.finalChecks].join("\n");
+  return names.some((n) => namedIn(text, n)) ? "a rule uses a person's name" : null;
+}
+
+/**
+ * True when `name` appears in `text` as a name: whole words only, so "Ines" is not found inside "business" or "lines".
+ * A full name is matched in any case; a one-word name only as written, because one word in lower case is far more
+ * often an ordinary word ("art", "will", "may") than the person.
+ */
+function namedIn(text: string, name: string): boolean {
+  const words = name.trim().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return false;
+  const pattern = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${pattern}(?![\\p{L}\\p{N}])`, words.length > 1 ? "iu" : "u").test(text);
 }
 
 const SIGN_OFF = /^[-~–—]\s*([A-Z][\p{L}'-]+(?:\s+[A-Z][\p{L}'-]+)+)\s*$/mu;
