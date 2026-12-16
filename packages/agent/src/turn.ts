@@ -46,7 +46,7 @@ import type { RunRegistry } from "./registry";
 import { titleChat } from "./title";
 import { isAbort } from "./tools/run";
 import { buildTools, type ChatUIMessage } from "./tools";
-import { createTurnTrace, traceTools } from "./trace";
+import { createTurnTrace, guardRepeats, traceTools } from "./trace";
 import { resolveOptionPick, resolveTypedPick } from "./tools/options";
 import { ActiveTaskSchema, type ActiveTask, type ChatRequestBody, type MessageMetadata } from "./types";
 
@@ -391,6 +391,8 @@ export async function runChatTurn(
   const who = { userId, profileId, chatId };
   // Tool steps, timings and tokens of this turn, stored with the reply for debugging (no text, inputs or outputs).
   const trace = createTurnTrace();
+  // Identical tool calls the model repeated this turn; the second one ends the turn.
+  const repeatState = { repeats: 0 };
   const metered = {
     ai: bindUsage(deps.ai, who),
     embedder: deps.embedder ? bindEmbedder(deps.embedder, who) : null,
@@ -562,6 +564,9 @@ export async function runChatTurn(
     return closing !== null;
   };
 
+  // The model made the same successful call again, twice: it is looping, so the turn ends here instead of at the step limit.
+  const repeating: StopCondition<typeof tools> = () => repeatState.repeats >= 2;
+
   /** Set when storing the finished reply failed. */
   let saveFailed = false;
   const stream = createUIMessageStream<ChatUIMessage>({
@@ -578,7 +583,7 @@ export async function runChatTurn(
         // Fixed for the whole turn from server facts, so the tool list stays a stable cached prefix.
         activeTools: plan.activeTools as never,
         // A picker ends the turn: the user answers it, then the next turn writes.
-        stopWhen: [stepCountIs(LIMITS.steps), pickerShown, ideasShown, closeAfter],
+        stopWhen: [stepCountIs(LIMITS.steps), pickerShown, ideasShown, closeAfter, repeating],
         maxOutputTokens: LIMITS.maxOutputTokens,
         // One cache key per profile: its turns share the static prompt and tool list prefix.
         providerOptions: { openai: { promptCacheKey: `orbit-chat:${profileId}` } },
@@ -866,7 +871,7 @@ export async function runChatTurn(
       },
       deadline: new Date(Date.now() + (deps.turnTimeoutMs ?? TURN_TIMEOUT_MS)),
     };
-    const tools = tagToolErrors(traceTools(buildTools(ctx), trace));
+    const tools = tagToolErrors(traceTools(guardRepeats(buildTools(ctx), repeatState), trace));
     // A PDF with an injected passage reaches the model as cleaned, framed text instead of the file.
     const screenedWindow = deps.attachmentText ? await screenPdfAttachments(modelWindow, (url) => deps.attachmentText!(url, profileId)) : modelWindow;
     const modelMessages = await convertToModelMessages(screenedWindow, { tools, ignoreIncompleteToolCalls: true });

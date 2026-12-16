@@ -112,6 +112,16 @@ describe("every turn ends in a stored outcome", () => {
     expect(JSON.stringify(ctx.trace)).not.toContain("What do you know");
   });
 
+  it("a model that repeats the same tool call is cut off: the tool runs once and the turn ends incomplete", async () => {
+    const READ = { toolName: "viewMemory", input: { includeContents: null } };
+    const loop = Array.from({ length: 8 }, () => ({ toolCalls: [READ] }));
+    const { ctx, last } = await run("What do you know about me?", scriptedModel([...loop, { text: "never reached" }]));
+    expect(ctx.trace.steps.map((s: { result: string }) => s.result)).toEqual(["ok", "repeat", "repeat"]);
+    expect(ctx.outcome).toBe("incomplete");
+    expect(JSON.stringify(last.parts)).toContain(NOTICE.incomplete);
+    expect(JSON.stringify(last.parts)).not.toContain("never reached");
+  });
+
   it("a reply that ends in a question stays active; a retryable outcome fails the task", async () => {
     const { ctx } = await run("Hi", scriptedModel([{ text: "Which one do you prefer?" }]));
     expect(ctx.outcome).toBe("reply");

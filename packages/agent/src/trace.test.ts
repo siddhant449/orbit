@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyToolOutput, createTurnTrace, traceTools } from "./trace";
+import { classifyToolOutput, createTurnTrace, guardRepeats, REPEAT_RESULT, traceTools } from "./trace";
 
 describe("classifyToolOutput", () => {
   it("reads our failure and refusal prefixes, error objects and successes", () => {
@@ -67,5 +67,72 @@ describe("createTurnTrace", () => {
     const tools = traceTools({ save: { execute: async (_input: unknown) => ({ success: true, secret: "the user's text" }) } }, trace);
     await tools.save.execute({ text: "private words" });
     expect(JSON.stringify(trace.finish("reply"))).not.toMatch(/private words|the user's text/);
+  });
+});
+
+describe("guardRepeats", () => {
+  const counted = (result: unknown = { success: true }) => {
+    let runs = 0;
+    return { tool: { execute: async (_input: unknown) => (runs++, result) }, runs: () => runs };
+  };
+
+  it("refuses a second identical call without running the tool, and counts it", async () => {
+    const c = counted();
+    const state = { repeats: 0 };
+    const tools = guardRepeats({ readMemory: c.tool }, state);
+    expect(await tools.readMemory.execute({ path: "identity/about" })).toEqual({ success: true });
+    expect(await tools.readMemory.execute({ path: "identity/about" })).toBe(REPEAT_RESULT);
+    expect(c.runs()).toBe(1);
+    expect(state.repeats).toBe(1);
+  });
+
+  it("runs the same tool again when the input differs", async () => {
+    const c = counted();
+    const state = { repeats: 0 };
+    const tools = guardRepeats({ readMemory: c.tool }, state);
+    await tools.readMemory.execute({ path: "identity/about" });
+    await tools.readMemory.execute({ path: "identity/story" });
+    expect(c.runs()).toBe(2);
+    expect(state.repeats).toBe(0);
+  });
+
+  it("lets a call that failed the first time be retried", async () => {
+    const c = counted("Failed: something went wrong running readMemory.");
+    const state = { repeats: 0 };
+    const tools = guardRepeats({ readMemory: c.tool }, state);
+    await tools.readMemory.execute({ path: "x" });
+    await tools.readMemory.execute({ path: "x" });
+    expect(c.runs()).toBe(2);
+    expect(state.repeats).toBe(0);
+  });
+
+  it("allows the same read again after a different call succeeded in between", async () => {
+    const read = counted();
+    const write = counted();
+    const state = { repeats: 0 };
+    const tools = guardRepeats({ readMemory: read.tool, updateMemory: write.tool }, state);
+    await tools.readMemory.execute({ path: "x" });
+    await tools.updateMemory.execute({ path: "x", content: "new" });
+    await tools.readMemory.execute({ path: "x" });
+    expect(read.runs()).toBe(2);
+    expect(state.repeats).toBe(0);
+  });
+
+  it("refuses the same call issued twice at once", async () => {
+    const c = counted();
+    const state = { repeats: 0 };
+    const tools = guardRepeats({ generateHooks: c.tool }, state);
+    const [a, b] = await Promise.all([tools.generateHooks.execute({ topic: "t" }), tools.generateHooks.execute({ topic: "t" })]);
+    expect([a, b]).toContain(REPEAT_RESULT);
+    expect(c.runs()).toBe(1);
+  });
+
+  it("is recorded in the trace as a repeat when traced on the outside", async () => {
+    const c = counted();
+    const trace = createTurnTrace();
+    const tools = traceTools(guardRepeats({ readMemory: c.tool }, { repeats: 0 }), trace);
+    await tools.readMemory.execute({ path: "x" });
+    await tools.readMemory.execute({ path: "x" });
+    expect(trace.finish("incomplete").steps.map((s) => s.result)).toEqual(["ok", "repeat"]);
   });
 });

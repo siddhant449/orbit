@@ -11,8 +11,12 @@ export type TurnTrace = { steps: TraceStep[]; modelSteps: number; tokens: { inpu
 
 const MAX_STEPS = 40;
 
+/** What the model gets instead of a second run of a call it already made. */
+export const REPEAT_RESULT = "Refused: you already made this exact call in this turn. Use the earlier result instead of calling it again.";
+
 /** What a tool's output means: our `Refused:` and failure prefixes, an `{error}` object, or a result that did its job. */
 export function classifyToolOutput(output: unknown): ToolResultClass {
+  if (output === REPEAT_RESULT) return "repeat";
   if (typeof output === "string") {
     if (output.startsWith("Refused:")) return "refused";
     return FAILED_OUTPUT.test(output) ? "failed" : "ok";
@@ -69,6 +73,54 @@ export function traceTools<T extends Record<string, unknown>>(tools: T, trace: T
           return result;
         } catch (err) {
           trace.recordStep({ tool: name, ms: Date.now() - t0, result: "failed" });
+          throw err;
+        }
+      },
+    };
+  }
+  return out as T;
+}
+
+/**
+ * Refuses a tool call identical (same tool, same input) to one that already succeeded in this turn, as long as no other
+ * call has succeeded since: reading the same thing twice in a row is a loop, reading it again after a write is not.
+ * The tool is not run; the model gets `REPEAT_RESULT`. A call that failed may be retried. `state.repeats` counts the
+ * refusals so the turn can end on the second one.
+ */
+export function guardRepeats<T extends Record<string, unknown>>(tools: T, state: { repeats: number }): T {
+  /** Calls running now, and the successful calls since the last different success. */
+  const seen = new Map<string, "pending" | "ok">();
+  const out: Record<string, unknown> = {};
+  for (const [name, t] of Object.entries(tools)) {
+    const exec = (t as { execute?: (...a: unknown[]) => unknown }).execute;
+    if (typeof exec !== "function") {
+      out[name] = t;
+      continue;
+    }
+    out[name] = {
+      ...(t as object),
+      execute: async (...args: unknown[]) => {
+        let key: string;
+        try {
+          key = `${name}:${JSON.stringify(args[0] ?? null)}`;
+        } catch {
+          return exec.apply(t, args);
+        }
+        if (seen.has(key)) {
+          state.repeats++;
+          return REPEAT_RESULT;
+        }
+        seen.set(key, "pending");
+        try {
+          const result = await exec.apply(t, args);
+          if (classifyToolOutput(result) === "ok") {
+            // A different call succeeded: earlier results may be out of date, so they can be asked for again.
+            for (const [k, v] of seen) if (v === "ok") seen.delete(k);
+            seen.set(key, "ok");
+          } else seen.delete(key);
+          return result;
+        } catch (err) {
+          seen.delete(key);
           throw err;
         }
       },
