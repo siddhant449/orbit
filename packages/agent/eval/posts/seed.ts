@@ -25,7 +25,9 @@ export async function seedPersona(p: Persona, opts: { embedder: Embedder | null;
   const acc = await ensureAccount({
     clerkId: p.identity.clerkId,
     email: p.identity.email,
+    // First and last name, as a real sign-up gives: the profile is then named like a person, not by a first name alone.
     firstName: p.profile.fullName.split(" ")[0] ?? p.profile.fullName,
+    lastName: p.profile.fullName.split(" ").slice(1).join(" ") || undefined,
     teamNameSuffix: p.identity.teamSuffix,
   });
   const profileId = acc.currentProfile!.id;
