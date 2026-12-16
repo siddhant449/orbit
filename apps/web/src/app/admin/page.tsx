@@ -8,6 +8,7 @@ import { LimitControls } from "@/components/admin/limit-controls";
 import { SpendChart } from "@/components/admin/spend-chart";
 import { requireAdmin } from "@/lib/admin";
 import { alertMessage, buildChart, compactNumber, featureLabel, featureRows, sumTotals, usd } from "@/lib/admin-format";
+import { durationLabel, recentTurns, TROUBLE_OUTCOMES, TROUBLE_RESULTS } from "@/lib/admin-turns";
 
 type Search = { q?: string; sort?: string; dir?: string; page?: string; user?: string };
 
@@ -34,10 +35,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
   const page = Math.max(1, Number.parseInt(sp.page ?? "1", 10) || 1);
   const now = new Date();
 
-  const [days, totals, users] = await Promise.all([
+  const [days, totals, users, turns] = await Promise.all([
     spendByDay(30, now),
     spendTotals(now),
     spendPerUser({ search: sp.q, sort, dir, page, pageSize: PAGE_SIZE, now }),
+    // The table is a debugging aid: a database hiccup here must not take the cost dashboard down with it.
+    recentTurns(50).catch(() => []),
   ]);
   const detail = sp.user ? await prisma.user.findUnique({ where: { id: sp.user }, select: { id: true, name: true, email: true } }) : null;
   const breakdown = detail ? await userBreakdown(detail.id, now) : [];
@@ -238,6 +241,60 @@ export default async function AdminPage({ searchParams }: { searchParams: Promis
                       <td colSpan={6} className={td + " pl-0 text-text-2"}>No AI calls from this user in the last 30 days.</td>
                     </tr>
                   )}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
+        <section aria-labelledby="turns-h">
+          <SectionHeading id="turns-h" title="Recent turns" note="tool steps and timings; no message text" />
+          {turns.length === 0 ? (
+            <p className="text-[14px] text-text-3">No turns recorded yet.</p>
+          ) : (
+            <div className="orbit-panel overflow-x-auto p-0">
+              <table className="w-full min-w-[980px] border-collapse" data-admin-turns>
+                <caption className="sr-only">The newest chat turns with how each ended, how long it took and the tools it ran</caption>
+                <thead>
+                  <tr className="border-b border-line-row">
+                    <th scope="col" className={th}>When (UTC)</th>
+                    <th scope="col" className={th}>Ended as</th>
+                    <th scope="col" className={th}>Took</th>
+                    <th scope="col" className={th}>Model steps</th>
+                    <th scope="col" className={th}>Tokens</th>
+                    <th scope="col" className={th}>Tool steps</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {turns.map((t) => (
+                    <tr key={t.id} className="border-b border-line-row last:border-b-0">
+                      <td className={cn(td, "whitespace-nowrap tabular-nums")}>{t.at.toISOString().slice(0, 16).replace("T", " ")}</td>
+                      <td className={cn(td, "whitespace-nowrap", TROUBLE_OUTCOMES.has(t.outcome) && "font-medium text-danger")}>{t.outcome}</td>
+                      <td className={cn(td, "whitespace-nowrap tabular-nums")}>{durationLabel(t.ms)}</td>
+                      <td className={cn(td, "tabular-nums")}>{t.modelSteps}</td>
+                      <td className={cn(td, "tabular-nums")}>{compactNumber(t.tokens)}</td>
+                      <td className={td}>
+                        {t.steps.length === 0 ? (
+                          <span className="text-text-3">none</span>
+                        ) : (
+                          <ul className="flex flex-wrap gap-1.5">
+                            {t.steps.map((s, i) => (
+                              <li
+                                key={i}
+                                className={cn(
+                                  "rounded-pill border px-2.5 py-0.5 text-[12px] whitespace-nowrap",
+                                  TROUBLE_RESULTS.has(s.result) ? "border-danger-fill text-danger" : "border-line-3 text-text-2",
+                                )}
+                              >
+                                {s.tool} · {durationLabel(s.ms)}
+                                {s.result !== "ok" && ` · ${s.result}`}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
