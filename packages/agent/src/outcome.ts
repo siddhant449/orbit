@@ -16,7 +16,8 @@ export const RETRYABLE: ReadonlySet<Outcome> = new Set<Outcome>(["failed", "stop
 type Part = ChatUIMessage["parts"][number];
 type ToolLike = { type: string; state?: string; output?: unknown };
 
-const FAILED_OUTPUT = /^(Failed:|Refused:|Skipped:|EXISTING_POST:|NO_POST:|STALE_|EDIT_REQUIREMENTS_MISSED)/;
+/** String results that mean a tool did not do its job. Shared with the turn trace. */
+export const FAILED_OUTPUT = /^(Failed:|Refused:|Skipped:|EXISTING_POST:|NO_POST:|STALE_|EDIT_REQUIREMENTS_MISSED)/;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
 /** A tool result that did its job: not a `Failed:`/`Refused:` string and not an `{error}` object. */
