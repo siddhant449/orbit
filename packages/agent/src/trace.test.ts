@@ -136,3 +136,18 @@ describe("guardRepeats", () => {
     expect(trace.finish("incomplete").steps.map((s) => s.result)).toEqual(["ok", "repeat"]);
   });
 });
+
+describe("guardRepeats counting", () => {
+  const ok = () => ({ execute: async (_input: unknown) => ({ success: true }) });
+
+  it("counts refusals per call: two different calls refused once each are not a loop, one call refused twice is", async () => {
+    const state = { repeats: 0 };
+    const tools = guardRepeats({ searchKB: ok(), readKB: ok() }, state);
+    // The model sometimes sends the same call twice in one step.
+    await Promise.all([tools.searchKB.execute({ q: "pricing" }), tools.searchKB.execute({ q: "pricing" })]);
+    await Promise.all([tools.readKB.execute({ id: "k1" }), tools.readKB.execute({ id: "k1" })]);
+    expect(state.repeats).toBe(1);
+    await tools.readKB.execute({ id: "k1" });
+    expect(state.repeats).toBe(2);
+  });
+});

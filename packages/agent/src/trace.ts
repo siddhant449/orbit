@@ -84,12 +84,14 @@ export function traceTools<T extends Record<string, unknown>>(tools: T, trace: T
 /**
  * Refuses a tool call identical (same tool, same input) to one that already succeeded in this turn, as long as no other
  * call has succeeded since: reading the same thing twice in a row is a loop, reading it again after a write is not.
- * The tool is not run; the model gets `REPEAT_RESULT`. A call that failed may be retried. `state.repeats` counts the
- * refusals so the turn can end on the second one.
+ * The tool is not run; the model gets `REPEAT_RESULT`. A call that failed may be retried. `state.repeats` is the most
+ * times any one call was refused, so the turn can end when the same call is refused twice; two different calls refused
+ * once each (the model sometimes sends a call twice in one step) are not a loop.
  */
 export function guardRepeats<T extends Record<string, unknown>>(tools: T, state: { repeats: number }): T {
   /** Calls running now, and the successful calls since the last different success. */
   const seen = new Map<string, "pending" | "ok">();
+  const refused = new Map<string, number>();
   const out: Record<string, unknown> = {};
   for (const [name, t] of Object.entries(tools)) {
     const exec = (t as { execute?: (...a: unknown[]) => unknown }).execute;
@@ -107,7 +109,9 @@ export function guardRepeats<T extends Record<string, unknown>>(tools: T, state:
           return exec.apply(t, args);
         }
         if (seen.has(key)) {
-          state.repeats++;
+          const times = (refused.get(key) ?? 0) + 1;
+          refused.set(key, times);
+          state.repeats = Math.max(state.repeats, times);
           return REPEAT_RESULT;
         }
         seen.set(key, "pending");
