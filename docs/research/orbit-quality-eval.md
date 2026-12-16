@@ -103,3 +103,16 @@ Computed by `measurePost` (packages/agent/src/writing/measure.ts) over Orbit's s
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
 | O5d | 109 | 646 | 10 | 7 | 63 | 2 (4) | 0.38 | 0.57 | 0 | 46 / 1 | fits | 1/0 | 1 | statement | 0 | 0 | 0 |
 <!-- eval:metrics:end -->
+
+## Post quality
+
+How good the posts themselves are, measured on 40 requests from 12 invented people (design:
+`docs/superpowers/specs/2026-12-16-post-quality-measurement-design.md`). Each request is written twice through the
+product's writing path, checked in code, and scored by a separate, stronger judge model on nine criteria (1 to 5). The
+gates (hard rules broken, untraced numbers, wrong behaviour, personal claims where none were asked for) are counted,
+never averaged. Run with `pnpm --filter @brandloop/agent eval:posts`; the block between the markers is rewritten by
+the command. Post text stays in the local run folders and is never committed.
+
+<!-- eval:posts:start -->
+No runs yet.
+<!-- eval:posts:end -->
