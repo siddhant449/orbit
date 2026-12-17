@@ -191,7 +191,7 @@ test.describe("signed out", () => {
     }
   });
 
-  test("a button is one stroke of paint: the main one is painted, the others are bare words until the pointer comes", async ({ page }) => {
+  test("a button is a piece of etched sea: the main one is inked, the others are bare words until the pointer comes", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/welcome");
     const hero = page.locator("main > section").first();
@@ -201,6 +201,20 @@ test.describe("signed out", () => {
     await expect(main.locator(".ink__paint *")).toHaveCount(0);
     await expect(main.locator(".ink__paint")).toHaveCSS("opacity", "1");
     await expect(second.locator(".ink__paint")).toHaveCSS("opacity", "0");
+    // The ink is cut from a real etching (see public/art/CREDITS.md): dark water for the main button, open water
+    // lines for the rest.
+    const picture = (link: typeof main) => link.locator(".ink__paint").evaluate((el) => getComputedStyle(el).maskImage);
+    expect(await picture(main)).toContain("/art/sea-ink");
+    expect(await picture(second)).toContain("/art/sea-water");
+    // A calm block the size of the button, not a puddle spreading round it: hardly taller than the button, and no
+    // lower than it.
+    const size = await main.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const ink = el.querySelector(".ink__paint")!.getBoundingClientRect();
+      return { tall: ink.height / box.height, below: ink.bottom - box.bottom };
+    });
+    expect(size.tall).toBeLessThanOrEqual(1.2);
+    expect(size.below).toBeLessThanOrEqual(0);
     await second.hover();
     await expect.poll(async () => Number(await second.locator(".ink__paint").evaluate((el) => getComputedStyle(el).opacity))).toBeGreaterThan(0.5);
     // The same in the header: a link is bare until it is pointed at.
@@ -210,6 +224,30 @@ test.describe("signed out", () => {
     await expect.poll(async () => Number(await link.locator(".ink__paint").evaluate((el) => getComputedStyle(el).opacity))).toBeGreaterThan(0.5);
     // No arrows anywhere on a button or a link.
     await expect(page.locator(".ink svg")).toHaveCount(0);
+  });
+
+  test("the ink of two buttons side by side never runs together, on a desk and on a phone", async ({ page }) => {
+    for (const size of [
+      { width: 1440, height: 900 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(size);
+      await page.goto("/welcome");
+      const hero = page.locator("main > section").first();
+      const second = hero.getByRole("link", { name: "See how it works" });
+      await second.hover();
+      await expect.poll(async () => Number(await second.locator(".ink__paint").evaluate((el) => getComputedStyle(el).opacity))).toBeGreaterThan(0.3);
+      const ink = await hero.evaluate((el) => {
+        const box = (sel: string) => el.querySelector(sel)!.getBoundingClientRect();
+        return {
+          mainRight: box(".ink--full .ink__paint").right,
+          secondLeft: box(".ink--line .ink__paint").left,
+          sameRow: box(".ink--line").top < box(".ink--full").bottom,
+        };
+      });
+      // Under each other they cannot meet; side by side there is clear paper between the two.
+      if (ink.sameRow) expect(ink.secondLeft - ink.mainRight, `${size.width} wide`).toBeGreaterThanOrEqual(6);
+    }
   });
 
   test("a wooden bridge joins the trouble to the answer: the drawing and its note stand in the open side, clear of the words", async ({ page }) => {

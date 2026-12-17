@@ -143,7 +143,7 @@ export function Welcome() {
                 wrote them.
               </h1>
               <p className="type-lead mt-7 max-w-[44ch] text-text-2">{BRAND} learns your voice from your own writing and drafts LinkedIn posts you can stand behind.</p>
-              <div className="mt-14 flex flex-wrap items-center gap-x-10 gap-y-6">
+              <div className="mt-14 flex flex-wrap items-center gap-x-12 gap-y-6">
                 <StartButton />
                 <InkLink href="#how" look="line">
                   See how it works
