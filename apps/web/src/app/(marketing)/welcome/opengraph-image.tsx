@@ -1,7 +1,7 @@
 import { ImageResponse } from "next/og";
 
-// Placeholder share card (A14): plain type on ink until brand artwork exists. Listed in the O5 report.
-export const alt = "Orbit: put your LinkedIn growth in orbit (placeholder card)";
+// The share card: the page's headline in ink on paper. Plain type; the drawings are not used here.
+export const alt = "Orbit: LinkedIn posts that sound like you wrote them";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 
@@ -16,14 +16,14 @@ export default function Image() {
           flexDirection: "column",
           justifyContent: "space-between",
           padding: 72,
-          background: "radial-gradient(700px 420px at 90% 100%, rgba(42,59,255,0.45), #0A0A0B 70%)",
-          color: "#F5F4F0",
+          background: "#EEE7D5",
+          color: "#141A3A",
         }}
       >
-        <div style={{ fontSize: 36, color: "#7C8AFF" }}>orbit</div>
-        <div style={{ display: "flex", flexDirection: "column", fontSize: 96, lineHeight: 0.95, letterSpacing: -4 }}>
-          <span>Put your LinkedIn growth</span>
-          <span style={{ color: "#7C8AFF" }}>in orbit.</span>
+        <div style={{ fontSize: 38, color: "#2B3FA0" }}>Orbit</div>
+        <div style={{ display: "flex", flexDirection: "column", fontSize: 96, lineHeight: 0.98, letterSpacing: -3 }}>
+          <span>Posts that sound like</span>
+          <span style={{ color: "#2B3FA0" }}>you wrote them.</span>
         </div>
       </div>
     ),

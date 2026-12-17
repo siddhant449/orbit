@@ -1,7 +1,8 @@
 /*
- * The engraved look: paper, one-ink plates and their quiet motion. Colours come from the art tokens in
- * packages/ui/src/tokens.css (`--art-ink`, `--art-wash`, `--lamp`), so every drawing re-inks itself per theme.
- * All motion here is a slow loop; the reduced-motion block at the end stops it.
+ * The coast look: paper, ink plates and their quiet motion. The plates are real nineteenth-century drawings and prints
+ * (public/art/CREDITS.md), stored as one-colour masks and painted with `--art-ink`, so each one is ultramarine on
+ * paper by day and lavender on violet-black at night. Tokens live in packages/ui/src/tokens.css.
+ * All motion is slow; the reduced-motion block at the end stops it.
  */
 
 /* ------------------------------------------------------------------ Paper */
@@ -10,6 +11,7 @@
   isolation: isolate;
   background: var(--ground);
   color: var(--text);
+  overflow-x: clip;
 }
 .coast-paper::before {
   content: "";
@@ -26,34 +28,77 @@
   z-index: 1;
 }
 
-/* Engraver's hatching: a rule made of fine parallel strokes, for dividers and quiet fills. */
-.hatch-rule {
-  height: 7px;
-  background: repeating-linear-gradient(115deg, var(--art-ink) 0 1px, transparent 1px 5px);
-  opacity: 0.55;
+/* ------------------------------------------------------------------ Layout */
+/* One measure for the whole page: the same margin left and right, so type and art share their edges. */
+.coast-wrap {
+  width: 100%;
+  max-width: 1760px;
+  margin-inline: auto;
+  padding-inline: clamp(20px, 5vw, 88px);
 }
-.hatch-fill {
-  background: repeating-linear-gradient(115deg, color-mix(in srgb, var(--art-ink) 34%, transparent) 0 1px, transparent 1px 6px);
+.coast-rule {
+  height: 1px;
+  background: var(--line-control);
+  opacity: 0.6;
+}
+.coast-eyebrow {
+  font-size: 12px;
+  font-weight: 560;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+/* A sheet of paper lying on the desk: the product, shown plainly. */
+.coast-sheet {
+  position: relative;
+  border-radius: 14px;
+  border: 1px solid var(--panel-border);
+  background: var(--panel);
+  box-shadow:
+    0 1px 0 rgba(20, 26, 58, 0.04),
+    0 24px 60px -28px rgba(20, 26, 58, 0.35);
+}
+/* The page's one dark passage. Carries the night tokens whatever the theme (it is also given the class `dark`). */
+.coast-nightfall {
+  background: var(--ground);
+  color: var(--text);
 }
 
-/* ------------------------------------------------------------------ Plates and scenes */
-.art-scene {
-  position: relative;
-  isolation: isolate;
-}
+/* ------------------------------------------------------------------ Plates */
 .art-plate {
   position: absolute;
   inset: 0;
   background-color: var(--art-ink);
-  opacity: var(--art-ink-strength);
-  -webkit-mask: var(--plate-1x) center / 100% 100% no-repeat;
-  mask: var(--plate-1x) center / 100% 100% no-repeat;
+  opacity: 0;
+  transition: opacity 900ms ease;
+  -webkit-mask-image: var(--plate-1x, none), var(--plate-fade, linear-gradient(#000, #000));
+  mask-image: var(--plate-1x, none), var(--plate-fade, linear-gradient(#000, #000));
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
 }
 @supports (mask-image: image-set(url("a.webp") 1x)) {
   .art-plate {
-    -webkit-mask-image: var(--plate-set);
-    mask-image: var(--plate-set);
+    -webkit-mask-image: var(--plate-set, none), var(--plate-fade, linear-gradient(#000, #000));
+    mask-image: var(--plate-set, none), var(--plate-fade, linear-gradient(#000, #000));
   }
+}
+.art-plate[data-on="true"] {
+  opacity: var(--plate-strength, var(--art-ink-strength));
+}
+/* The pier drawing leaves room for the headline: on wide screens it thins out toward its top left corner. */
+@media (min-width: 1024px) {
+  .pier-plate {
+    --plate-fade: radial-gradient(ellipse 40% 64% at 0% 22%, transparent 56%, #000 100%);
+  }
+}
+/* A drawing placed on the page: sized by its own proportions, free to run off the edge. */
+.art-stage {
+  position: absolute;
+  pointer-events: none;
 }
 .art-layer {
   position: absolute;
@@ -63,39 +108,16 @@
   overflow: visible;
   pointer-events: none;
 }
-/* A drawing that uses the page as its canvas: pinned to the bottom right, sized by height, free to bleed off the edge. */
-.art-stage {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  pointer-events: none;
-}
-/* Light drawn the way the rest is drawn: rows of pen dots leaving the lamp. */
-.art-ray {
-  fill: none;
-  stroke: var(--art-ray);
-  stroke-width: 3.2;
-  stroke-linecap: round;
-  stroke-dasharray: 0.1 13;
-  animation: art-ray-march 2.6s linear infinite;
-}
 .art-night-only {
   opacity: var(--art-night);
 }
-.art-boat {
-  transform-box: fill-box;
-  transform-origin: 50% 90%;
-  animation: art-bob 5.6s ease-in-out infinite alternate;
-}
-/* Redrawn every frame (see BoilFilter). */
+
+/* ------------------------------------------------------------------ Living parts */
+/* Redrawn every frame (see BoilFilter): the small shimmer of a line drawn again and again. */
 .art-boil {
   filter: url(#art-boil);
 }
-/* The drawing arrives from the page edge, as if inked in. */
-.art-stage--ink {
-  animation: art-ink-in 1.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-/* A pen stroke that draws itself once. Needs pathLength="1" on the path. */
+/* A pencil stroke that draws itself once. Needs pathLength="1" on the path. */
 .art-draw {
   fill: none;
   stroke: var(--art-ink);
@@ -104,111 +126,135 @@
   stroke-dashoffset: 1;
   animation: art-draw 0.9s 0.9s cubic-bezier(0.3, 0.6, 0.2, 1) forwards;
 }
-.art-lap {
-  animation: art-lap 6.5s ease-in-out infinite alternate;
-}
 
-/* A rule made of pen dots. */
-.stipple-rule {
-  height: 3px;
-  background-image: radial-gradient(circle, var(--art-ink) 1.1px, transparent 1.4px);
-  background-size: 9px 3px;
-  opacity: 0.7;
+/* The lamp: a light that comes round, holds, and goes, the way a harbour light does. */
+.art-lamp {
+  opacity: calc(var(--lamp-strength) * 0.92);
+  animation: art-lamp 7s cubic-bezier(0.4, 0, 0.4, 1) infinite;
 }
-
-/* Watercolour wash under the line work: soft blots of the ink colour. */
-.art-wash {
-  position: absolute;
-  inset: -4% -10%;
-  background:
-    radial-gradient(42% 30% at 46% 34%, var(--art-wash), transparent 70%),
-    radial-gradient(60% 26% at 52% 82%, var(--art-wash), transparent 72%),
-    radial-gradient(36% 22% at 70% 52%, var(--art-wash), transparent 70%);
-  filter: blur(14px);
-}
-
-/* Light sources. Day: amber laid on like a wash (multiply). Night: it glows (screen). */
-.art-light {
-  mix-blend-mode: multiply;
-  opacity: var(--lamp-strength);
-}
-.dark .art-light,
-:root:not(.light) .art-light {
-  mix-blend-mode: screen;
-}
-.light .art-light {
-  mix-blend-mode: multiply;
-}
-
-.art-beam {
+/* The marks a cartoonist puts round a light. They come out with the lamp and are redrawn while they show. */
+.art-shine {
+  fill: none;
+  stroke: var(--lamp);
+  stroke-linecap: round;
   transform-box: view-box;
   transform-origin: var(--lamp-x) var(--lamp-y);
-  animation: art-beam-turn 18s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  animation: art-shine 7s cubic-bezier(0.4, 0, 0.4, 1) infinite;
 }
-.art-lamp-pulse {
-  animation: art-lamp-pulse 11s cubic-bezier(0.45, 0, 0.55, 1) infinite;
-}
-.art-flicker {
+/* Lit windows and lights on the water. */
+.art-glint {
+  fill: var(--lamp);
   animation: art-flicker 5.3s steps(1, end) infinite;
 }
-.art-flicker--b {
+.art-glint--b {
   animation-duration: 7.9s;
   animation-delay: -2.1s;
 }
-.art-flicker--c {
+.art-glint--c {
   animation-duration: 13s;
   animation-delay: -6s;
 }
-.art-window-late {
-  animation: art-window-late 23s steps(1, end) infinite;
+/* Light lying on moving water: the reflections stretch and shorten. */
+.art-shimmer {
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  animation: art-shimmer 4.8s ease-in-out infinite alternate;
 }
-.art-bird {
-  animation: art-bird 46s linear infinite;
+.art-shimmer--b {
+  animation-duration: 6.1s;
+  animation-delay: -2s;
 }
-.art-bird--b {
-  animation-duration: 58s;
-  animation-delay: -21s;
+
+/* Gulls: two drawings of the wings, swapped, while the bird crosses the sky. */
+.art-gull {
+  animation: art-gull-cross var(--cross, 60s) linear infinite;
+  animation-delay: var(--start, 0s);
 }
-.art-bird--c {
-  animation-duration: 67s;
-  animation-delay: -40s;
+.art-gull path {
+  fill: none;
+  stroke: var(--art-ink);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.art-gull .up {
+  animation: art-frame-a var(--beat, 0.9s) steps(1, end) infinite;
+}
+.art-gull .down {
+  animation: art-frame-b var(--beat, 0.9s) steps(1, end) infinite;
 }
 .art-twinkle {
   animation: art-twinkle 4.6s ease-in-out infinite;
 }
-.art-spin {
-  transform-box: view-box;
-  transform-origin: 0 0;
-  animation: art-spin var(--period, 90s) linear infinite;
+
+/* ------------------------------------------------------------------ Scroll */
+/* Content rises a little as it comes into view. */
+.fx-ready [data-reveal] {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+  transition:
+    opacity 800ms ease,
+    transform 900ms var(--ease-out);
+  transition-delay: var(--reveal-delay, 0ms);
 }
-.art-unspin {
-  transform-box: fill-box;
-  transform-origin: center;
-  animation: art-spin var(--period, 90s) linear infinite reverse;
+.fx-ready [data-reveal].is-in {
+  opacity: 1;
+  transform: none;
+}
+/* Art drifts against the page as it passes: `--drift` runs from -1 (entering) to 1 (leaving). */
+[data-drift] {
+  transform: translate3d(calc(var(--drift, 0) * var(--dx, 0px)), calc(var(--drift, 0) * var(--dy, 0px)), 0);
+  will-change: transform;
 }
 
-/* The beam turns: it narrows to nothing as it swings past the viewer, then opens the other way. */
-@keyframes art-beam-turn {
-  0%,
-  100% {
-    transform: scaleX(1);
-  }
-  50% {
-    transform: scaleX(-1);
+/* ------------------------------------------------------------------ Questions */
+.coast-qa {
+  border-top: 1px solid var(--line-control);
+}
+.coast-qa:last-child {
+  border-bottom: 1px solid var(--line-control);
+}
+.coast-qa > summary {
+  list-style: none;
+  cursor: pointer;
+}
+.coast-qa > summary::-webkit-details-marker {
+  display: none;
+}
+.coast-qa .coast-qa__mark {
+  transition: transform 300ms var(--ease-out);
+}
+.coast-qa[open] .coast-qa__mark {
+  transform: rotate(45deg);
+}
+
+@keyframes art-draw {
+  to {
+    stroke-dashoffset: 0;
   }
 }
-/* The lamp flares at the two moments the beam points at the viewer. */
-@keyframes art-lamp-pulse {
+@keyframes art-lamp {
   0%,
-  50%,
   100% {
-    opacity: 0.55;
-    transform: scale(0.9);
+    opacity: calc(var(--lamp-strength) * 0.28);
   }
-  25%,
-  75% {
-    opacity: 1;
-    transform: scale(1.18);
+  38%,
+  62% {
+    opacity: calc(var(--lamp-strength) * 0.95);
+  }
+}
+@keyframes art-shine {
+  0%,
+  22%,
+  78%,
+  100% {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+  40%,
+  60% {
+    opacity: 0.9;
+    transform: scale(1);
   }
 }
 @keyframes art-flicker {
@@ -217,53 +263,63 @@
     opacity: 1;
   }
   31% {
-    opacity: 0.82;
+    opacity: 0.8;
   }
   34% {
     opacity: 1;
   }
   62% {
-    opacity: 0.7;
+    opacity: 0.66;
   }
   64% {
     opacity: 0.95;
   }
   66% {
-    opacity: 0.78;
+    opacity: 0.76;
   }
   69% {
     opacity: 1;
   }
 }
-@keyframes art-window-late {
-  0%,
-  38% {
-    opacity: 0;
+@keyframes art-shimmer {
+  from {
+    transform: scaleY(0.78) translateX(-1.5px);
+    opacity: 0.7;
   }
-  39% {
-    opacity: 0.6;
-  }
-  40% {
-    opacity: 0.2;
-  }
-  41%,
-  92% {
+  to {
+    transform: scaleY(1.12) translateX(1.5px);
     opacity: 1;
   }
-  93%,
-  100% {
+}
+@keyframes art-gull-cross {
+  from {
+    transform: translate(var(--from-x, 2900px), var(--from-y, 0px));
+    opacity: 1;
+  }
+  80% {
+    opacity: 1;
+  }
+  to {
+    transform: translate(var(--to-x, -200px), var(--to-y, -60px));
     opacity: 0;
   }
 }
-@keyframes art-bird {
-  from {
-    transform: translate(-180px, 0);
+@keyframes art-frame-a {
+  0%,
+  100% {
+    opacity: 1;
   }
   50% {
-    transform: translate(620px, -46px);
+    opacity: 0;
   }
-  to {
-    transform: translate(1420px, 10px);
+}
+@keyframes art-frame-b {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
   }
 }
 @keyframes art-twinkle {
@@ -275,62 +331,23 @@
     opacity: 1;
   }
 }
-@keyframes art-ray-march {
-  to {
-    stroke-dashoffset: -13.1;
-  }
-}
-@keyframes art-bob {
-  from {
-    transform: rotate(-1.4deg) translateY(-1.5px);
-  }
-  to {
-    transform: rotate(1.6deg) translateY(1.5px);
-  }
-}
-@keyframes art-ink-in {
-  from {
-    clip-path: inset(-50% -50% -50% 100%);
-    opacity: 0.2;
-  }
-  to {
-    clip-path: inset(-50%);
-    opacity: 1;
-  }
-}
-@keyframes art-draw {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-@keyframes art-lap {
-  from {
-    transform: translateX(-7px);
-  }
-  to {
-    transform: translateX(7px);
-  }
-}
-@keyframes art-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 
 @media (prefers-reduced-motion: reduce) {
-  .art-beam,
-  .art-lamp-pulse,
-  .art-flicker,
-  .art-window-late,
-  .art-bird,
-  .art-twinkle,
-  .art-spin,
-  .art-unspin,
-  .art-ray,
-  .art-boat,
-  .art-lap,
-  .art-stage--ink {
+  .art-lamp,
+  .art-shine,
+  .art-glint,
+  .art-shimmer,
+  .art-gull,
+  .art-gull .up,
+  .art-gull .down,
+  .art-twinkle {
     animation: none;
+  }
+  .art-shine {
+    opacity: 0.7;
+  }
+  .art-gull .down {
+    opacity: 0;
   }
   .art-draw {
     animation: none;
@@ -338,5 +355,16 @@
   }
   .art-boil {
     filter: none;
+  }
+  .art-plate {
+    transition: none;
+  }
+  .fx-ready [data-reveal] {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  [data-drift] {
+    transform: none;
   }
 }
