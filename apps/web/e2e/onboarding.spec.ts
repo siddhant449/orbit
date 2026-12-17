@@ -103,7 +103,8 @@ test("new profile: gated to setup, resumes on refresh, confirms a strategy, land
   await expect(page.getByRole("heading", { name: "Three ideas to start with" })).toBeVisible();
   await expect(page.getByRole("link", { name: /^Draft this/ })).toHaveCount(3, { timeout: 30_000 });
   const checklist = page.getByRole("region", { name: /Getting started/ });
-  await expect(checklist).toContainText("0 of 4");
+  // Two steps since the challenge and activities were switched off: write a post, add knowledge.
+  await expect(checklist).toContainText("0 of 2");
   await expect(checklist.getByRole("link", { name: "Write your first post" })).toBeVisible();
   await expect(checklist.getByText("Coming soon")).toHaveCount(0);
   await expect(checklist.getByRole("link", { name: "Connect LinkedIn" })).toHaveCount(0);

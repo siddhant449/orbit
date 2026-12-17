@@ -179,8 +179,8 @@ export function PostChat({
           </Link>
           <button
             type="button"
-            aria-label="Toggle sidebar"
-            title="Toggle sidebar"
+            aria-label="Show or hide the navigation bar"
+            title="Show or hide the navigation bar"
             onClick={() => window.dispatchEvent(new Event("orbit:toggle-sidebar"))}
             className="orbit-transition grid size-8 place-items-center rounded-full border border-line-control text-text hover:border-inverse hover:bg-inverse hover:text-on-inverse max-lg:hidden"
           >

@@ -45,23 +45,24 @@ test("command palette opens with Ctrl+K and navigates", async ({ page }) => {
   await page.getByPlaceholder("Search pages and profiles…").fill("templates");
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/templates$/);
-  await expect(page.getByRole("navigation", { name: "Ideas" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Library" }).getByRole("link", { name: "Templates" })).toHaveAttribute("aria-current", "page");
 });
 
-test("sidebar and command palette show no hidden surface", async ({ page }) => {
+test("the bar and command palette show no hidden surface", async ({ page }) => {
   await page.goto("/sign-in");
   await clerk.signIn({ page, emailAddress: email! });
   await page.goto("/");
   const main = page.getByRole("navigation", { name: "Main" });
   await expect(main.getByRole("link", { name: "Posts" })).toBeVisible();
-  await expect(main.getByRole("link", { name: "Engage" })).toHaveCount(0);
+  await expect(main.getByRole("link")).toHaveCount(4);
+  for (const name of ["Engage", "Activities", "Analytics"]) await expect(main.getByRole("link", { name })).toHaveCount(0);
 
   await page.keyboard.press("Control+k");
   const input = page.getByPlaceholder("Search pages and profiles…");
-  for (const term of ["engage", "billing", "swipe", "following", "community", "talk to us"]) {
+  for (const term of ["engage", "billing", "swipe", "following", "community", "talk to us", "activities", "analytics", "saves", "team", "integrations"]) {
     await input.fill(term);
     // The palette matches loosely, so assert on what it lists rather than on an empty result.
-    await expect(page.getByRole("option", { name: /engage|billing|swipe|following|community|talk to us/i })).toHaveCount(0);
+    await expect(page.getByRole("option", { name: /engage|billing|swipe|following|community|talk to us|activities|analytics|saves|team|integrations/i })).toHaveCount(0);
   }
   await input.fill("posts");
   await expect(page.getByRole("option", { name: "Posts" })).toBeVisible();

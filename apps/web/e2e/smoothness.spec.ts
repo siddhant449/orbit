@@ -40,7 +40,7 @@ async function signIn(page: Page) {
   await clerk.signIn({ page, emailAddress: email! });
 }
 
-const sidebar = (page: Page) => page.getByRole("complementary", { name: "Sidebar" });
+const bar = (page: Page) => page.getByRole("banner");
 
 /** Starts sampling, once per frame, how visible a route skeleton is, and returns a reader for the result. */
 async function watchSkeleton(page: Page) {
@@ -87,7 +87,7 @@ async function switchTabAway(page: Page, awayMs: number) {
   });
 }
 
-test("client navigation: the main region fades in, nothing flashes or shifts, the sidebar stays still", async ({ page }) => {
+test("client navigation: the main region fades in, nothing flashes or shifts, the bar stays still", async ({ page }) => {
   await signIn(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 60_000 });
@@ -99,7 +99,7 @@ test("client navigation: the main region fades in, nothing flashes or shifts, th
   ]) {
     const read = await watchSkeleton(page);
     const started = Date.now();
-    await sidebar(page).getByRole("link", { name, exact: true }).first().click();
+    await bar(page).getByRole("link", { name, exact: true }).first().click();
     await expect(page.locator("main h1")).toHaveText(h1, { timeout: 20_000 });
     await expect(page.locator("main [data-route-loading]")).toHaveCount(0);
     const navMs = Date.now() - started;
@@ -115,7 +115,7 @@ test("client navigation: the main region fades in, nothing flashes or shifts, th
     await expect(view).toHaveClass(/route-view--enter/);
     const duration = await view.evaluate((el) => getComputedStyle(el).animationDuration);
     expect(Number.parseFloat(duration) * (duration.endsWith("ms") ? 1 : 1000)).toBeLessThanOrEqual(200);
-    expect(await page.locator("aside[aria-label='Sidebar']").evaluate((el) => el.getAnimations({ subtree: false }).length)).toBe(0);
+    expect(await bar(page).evaluate((el) => el.getAnimations({ subtree: false }).length)).toBe(0);
   }
   // Keyboard and screen-reader users land on the new screen's heading, even when a skeleton came first.
   await expect(page.locator("main h1")).toBeFocused();
@@ -126,7 +126,7 @@ test("reduced motion: navigation swaps the screen with no fade", async ({ page }
   await signIn(page);
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible({ timeout: 60_000 });
-  await sidebar(page).getByRole("link", { name: "Posts", exact: true }).first().click();
+  await bar(page).getByRole("link", { name: "Posts", exact: true }).first().click();
   await expect(page.locator("main h1")).toHaveText(/^Posts/, { timeout: 20_000 });
   const view = page.locator("main [data-route-view]");
   expect(await view.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");

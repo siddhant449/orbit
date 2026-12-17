@@ -36,7 +36,7 @@ test("showpiece walkthrough", async ({ page }) => {
   await page.mouse.move(980, 420, { steps: 40 });
   await page.mouse.move(700, 640, { steps: 30 });
   await page.waitForTimeout(300);
-  for (const label of ["Posts", "Ideas", "Activities", "Analytics"]) {
+  for (const label of ["Posts", "Ideas", "Library"]) {
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: label }).hover();
     await page.waitForTimeout(420);
   }
@@ -85,14 +85,14 @@ test("showpiece walkthrough", async ({ page }) => {
   await page.mouse.wheel(0, -500);
   await page.waitForTimeout(700);
   await shot(page, "1440-day-memories");
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "New draft" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Write" }).click();
   await expect(page.getByRole("heading", { name: /What are we putting out there\?/ })).toBeVisible();
   await page.waitForTimeout(1600);
 
-  // 7. Collapse and expand the sidebar.
-  await page.getByRole("button", { name: "Collapse sidebar" }).click();
+  // 7. Open and close the history drawer.
+  await page.getByRole("button", { name: "History", exact: true }).click();
   await page.waitForTimeout(900);
-  await page.getByRole("button", { name: "Expand sidebar" }).click();
+  await page.getByRole("button", { name: "Close history" }).click();
   await page.waitForTimeout(900);
 
   // Night print at 1440.
@@ -108,14 +108,14 @@ test("showpiece walkthrough", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(900);
   await shot(page, "390-day");
-  await page.getByRole("button", { name: "Open navigation" }).click();
-  await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "History" })).toBeVisible();
   await page.waitForTimeout(800);
   await shot(page, "390-day-drawer");
   await page.emulateMedia({ colorScheme: "dark" });
   await page.waitForTimeout(600);
   await shot(page, "390-night-drawer");
-  await page.getByRole("button", { name: "Close navigation" }).click();
+  await page.getByRole("button", { name: "Close history" }).click();
   await page.waitForTimeout(500);
   await shot(page, "390-night");
   await page.waitForTimeout(600);

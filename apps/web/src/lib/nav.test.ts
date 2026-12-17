@@ -1,84 +1,115 @@
 import { describe, expect, it } from "vitest";
 import { featureFlags } from "./features";
-import { isActive, mobileTabs, navFor, paletteValue, primaryNav, sectionFor, sections } from "./nav";
+import { isActive, navFor, palettePages, paletteValue, placeFor, places, sectionFor, settings } from "./nav";
 
-describe("primary nav", () => {
-  it("is Orbit's six items in order, New draft carrying the ⌘J hint and no counts yet", () => {
-    expect(primaryNav.map((i) => i.label)).toEqual(["New draft", "Posts", "Ideas", "Activities", "Engage", "Analytics"]);
-    expect(primaryNav.map((i) => i.href)).toEqual(["/", "/posts", "/ideas", "/activities", "/engage", "/analytics"]);
-    expect(primaryNav[0]!.shortcut).toBe("⌘J");
-    expect(primaryNav.every((i) => i.count === undefined)).toBe(true);
+const off = featureFlags({});
+const labels = (items: Array<{ label: string }>) => items.map((i) => i.label);
+
+describe("the four places of the writing desk", () => {
+  it("are Write, Posts, Ideas and Library, in that order, with Write carrying the ⌘J hint", () => {
+    const n = navFor(off);
+    expect(labels(n.places)).toEqual(["Write", "Posts", "Ideas", "Library"]);
+    expect(n.places.map((p) => p.href)).toEqual(["/", "/posts", "/ideas", "/templates"]);
+    expect(n.places[0]!.shortcut).toBe("⌘J");
+    expect(n.places.slice(1).every((p) => p.shortcut === undefined)).toBe(true);
   });
 
-  it("New draft is current on home only, not inside a chat (p03)", () => {
-    expect(isActive("/", "/")).toBe(true);
+  it("Ideas holds For you and Strategy; Library holds Templates, Knowledge and Carousels", () => {
+    const n = navFor(off);
+    const tabs = (id: string) => n.places.find((p) => p.id === id)!.tabs;
+    expect(labels(tabs("ideas"))).toEqual(["For you", "Strategy"]);
+    expect(tabs("ideas").map((t) => t.href)).toEqual(["/ideas", "/strategy"]);
+    expect(labels(tabs("library"))).toEqual(["Templates", "Knowledge", "Carousels"]);
+    expect(tabs("library").map((t) => t.href)).toEqual(["/templates", "/knowledge-base", "/images"]);
+    expect(tabs("write")).toEqual([]);
+    expect(tabs("posts")).toEqual([]);
+  });
+
+  it("a place is current anywhere inside it: a chat is Write, a post or a carousel is Posts", () => {
+    const id = (path: string) => placeFor(path, navFor(off).places)?.id ?? null;
+    expect(id("/")).toBe("write");
+    expect(id("/chat/abc")).toBe("write");
+    expect(id("/posts")).toBe("posts");
+    expect(id("/posts/1")).toBe("posts");
+    expect(id("/posts/carousel/new")).toBe("posts");
+    expect(id("/strategy")).toBe("ideas");
+    expect(id("/knowledge-base")).toBe("library");
+    expect(id("/images")).toBe("library");
+    expect(id("/settings")).toBeNull();
+    expect(id("/settings/memories")).toBeNull();
+  });
+
+  it("a tab is current on its own page only", () => {
+    expect(isActive("/ideas", "/ideas")).toBe(true);
+    expect(isActive("/strategy", "/ideas")).toBe(false);
+    expect(isActive("/settings/memories", "/settings")).toBe(false);
+    expect(isActive("/settings", "/settings")).toBe(true);
     expect(isActive("/chat/abc", "/")).toBe(false);
-    expect(isActive("/posts/1", "/posts")).toBe(true);
-  });
-
-  it("mobile tab bar: Home, Posts, Ideas, Activities, Analytics", () => {
-    expect(mobileTabs.map((t) => t.label)).toEqual(["Home", "Posts", "Ideas", "Activities", "Analytics"]);
   });
 });
 
-describe("section nav (O3: E10-E12, D7)", () => {
-  const settings = sections.find((s) => s.id === "settings")!;
-  const ideas = sections.find((s) => s.id === "ideas")!;
-  const labels = (g: (typeof sections)[number]["groups"][number]) => g.items.map((i) => i.label);
-
-  it("Settings follows p14: Integrations first, Billing and subscription, Talk to us", () => {
-    expect(settings.groups.map((g) => g.label)).toEqual(["Account", "Support"]);
-    expect(labels(settings.groups[0]!)).toEqual(["Integrations", "Manage account", "Memories", "Manage team", "Billing and subscription"]);
-    expect(labels(settings.groups[1]!)).toEqual(["Community", "Talk to us"]);
-    expect(settings.groups[0]!.items.find((i) => i.label === "Manage account")!.href).toBe("/settings");
+describe("sections: the row of tabs under the bar", () => {
+  it("Ideas, Library and Settings have one; Write and Posts do not", () => {
+    const { sections } = navFor(off);
+    const of = (path: string) => sectionFor(path, sections);
+    expect(of("/ideas")?.title).toBe("Ideas");
+    expect(of("/strategy")?.title).toBe("Ideas");
+    expect(of("/templates")?.title).toBe("Library");
+    expect(of("/knowledge-base")?.title).toBe("Library");
+    expect(of("/settings/memories")?.title).toBe("Settings");
+    expect(of("/")).toBeNull();
+    expect(of("/chat/abc")).toBeNull();
+    expect(of("/posts")).toBeNull();
+    expect(of("/posts/1")).toBeNull();
   });
 
-  it("Ideas follows p13 with Strategy first in Discover and Knowledge under My library", () => {
-    expect(ideas.groups.map((g) => g.label)).toEqual(["Discover", "Carousels", "My library"]);
-    expect(labels(ideas.groups[0]!)).toEqual(["Strategy", "For you", "Swipe file", "Following", "Templates"]);
-    expect(labels(ideas.groups[1]!)).toEqual(["Created by you"]);
-    expect(labels(ideas.groups[2]!)).toEqual(["All saves", "Knowledge"]);
-    expect(ideas.groups[2]!.items.find((i) => i.label === "Knowledge")!.href).toBe("/knowledge-base");
-    expect(sectionFor("/knowledge-base")?.id).toBe("ideas");
-  });
-
-  it("the palette keyword \"hooks\" finds Templates at /templates", () => {
-    const hooks = ideas.groups[0]!.items.find((i) => i.label === "Templates")!;
-    expect(hooks.href).toBe("/templates");
-    expect(paletteValue(hooks).split(" ")).toContain("hooks");
-    expect(paletteValue(hooks)).toMatch(/^Templates /);
+  it("Settings is Account and Memories while the other settings pages are switched off", () => {
+    expect(labels(navFor(off).settings.tabs)).toEqual(["Account", "Memories"]);
+    expect(navFor(off).settings.tabs.map((t) => t.href)).toEqual(["/settings", "/settings/memories"]);
+    expect(labels(settings.tabs)).toEqual(["Account", "Memories", "Integrations", "Manage team", "Billing and subscription", "Community", "Talk to us"]);
   });
 });
 
 describe("navFor (hidden surfaces)", () => {
-  const hidden = ["/engage", "/inspiration", "/following", "/settings/billing", "/settings/community", "/settings/help", "/activities", "/analytics", "/saves", "/settings/team", "/settings/integrations"];
-  const off = featureFlags({});
+  const hidden = ["/engage", "/inspiration", "/following", "/settings/billing", "/settings/community", "/settings/help", "/activities", "/analytics", "/saves", "/challenge", "/settings/team", "/settings/integrations"];
   const hrefsOf = (n: ReturnType<typeof navFor>) => [
-    ...n.primaryNav.map((i) => i.href),
-    ...n.mobileTabs.map((i) => i.href),
-    ...n.sections.flatMap((s) => [...s.matches, ...s.groups.flatMap((g) => g.items.map((i) => i.href))]),
+    ...n.places.flatMap((p) => [p.href, ...p.matches, ...p.tabs.map((t) => t.href)]),
+    ...n.sections.flatMap((s) => [...s.matches, ...s.tabs.map((t) => t.href)]),
+    ...n.settings.tabs.map((t) => t.href),
+    ...palettePages(n).map((i) => i.href),
   ];
 
-  it("with everything off, points at none of the hidden pages and has no empty group", () => {
+  it("with everything off, points at none of the hidden pages", () => {
+    const all = hrefsOf(navFor(off));
+    for (const h of hidden) expect(all, h).not.toContain(h);
+    for (const keep of ["/", "/posts", "/ideas", "/strategy", "/templates", "/knowledge-base", "/images", "/settings", "/settings/memories"]) expect(all, keep).toContain(keep);
+  });
+
+  it("a hidden page belongs to no place or section", () => {
     const n = navFor(off);
-    const all = hrefsOf(n);
-    for (const h of hidden) expect(all).not.toContain(h);
-    expect(n.sections.every((s) => s.groups.every((g) => g.items.length > 0))).toBe(true);
-    for (const keep of ["/posts", "/ideas", "/strategy", "/templates", "/knowledge-base", "/settings/memories"]) expect(all).toContain(keep);
-    expect(n.sections.find((s) => s.id === "settings")!.groups.map((g) => g.label)).toEqual(["Account"]);
-    expect(n.mobileTabs.map((t) => t.label)).toEqual(["Home", "Posts", "Ideas"]);
+    expect(placeFor("/inspiration", n.places)).toBeNull();
+    expect(placeFor("/saves", n.places)).toBeNull();
+    expect(sectionFor("/inspiration", n.sections)).toBeNull();
   });
 
-  it("with linkedin on, Integrations is back", () => {
-    expect(hrefsOf(navFor({ ...off, linkedin: true }))).toContain("/settings/integrations");
+  it("switching a feature on brings its page back: Integrations in Settings, Engage as a further place, Saves in Library", () => {
+    expect(navFor({ ...off, linkedin: true }).settings.tabs.map((t) => t.href)).toContain("/settings/integrations");
+    expect(navFor({ ...off, linkedin: true, engage: true }).places.map((p) => p.href)).toEqual(["/", "/posts", "/ideas", "/templates", "/engage"]);
+    expect(labels(navFor({ ...off, saves: true }).places.find((p) => p.id === "library")!.tabs)).toEqual(["Templates", "Knowledge", "Carousels", "All saves"]);
+    expect(places.map((p) => p.id)).toEqual(["write", "posts", "ideas", "library", "engage", "activities", "analytics"]);
+  });
+});
+
+describe("the command palette's pages", () => {
+  it("lists every page once: the places after Write, then their tabs, then Settings", () => {
+    expect(labels(palettePages(navFor(off)))).toEqual(["Posts", "Ideas", "Library", "Strategy", "Knowledge", "Carousels", "Account", "Memories"]);
   });
 
-  it("with linkedin on, Engage is back", () => {
-    expect(navFor({ ...off, linkedin: true, engage: true }).primaryNav.map((i) => i.href)).toContain("/engage");
-  });
-
-  it("every section's matches stay navigable through sectionFor", () => {
-    expect(sectionFor("/ideas", navFor(off).sections)?.id).toBe("ideas");
-    expect(sectionFor("/inspiration", navFor(off).sections)).toBeNull();
+  it("matches on the label first, then the path and old names (\"hooks\" finds Templates)", () => {
+    const library = places.find((p) => p.id === "library")!;
+    const templates = library.tabs.find((t) => t.href === "/templates")!;
+    expect(paletteValue(templates)).toMatch(/^Templates /);
+    expect(paletteValue(templates).split(" ")).toContain("hooks");
+    expect(paletteValue(library).split(" ")).toContain("templates");
   });
 });

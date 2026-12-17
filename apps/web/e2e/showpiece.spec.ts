@@ -68,7 +68,7 @@ test("axe: no serious or critical violations on home, day and night", async ({ p
   await axeCheck(page);
 });
 
-test("390 px: no horizontal scroll, drawer opens", async ({ page }) => {
+test("390 px: no horizontal scroll, the places are in the bottom bar, history opens as a drawer", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signInHome(page);
   await page.waitForTimeout(1200);
@@ -76,10 +76,13 @@ test("390 px: no horizontal scroll, drawer opens", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "dark" });
   await expectNoHorizontalScroll(page);
   await page.emulateMedia({ colorScheme: "light" });
-  await page.getByRole("button", { name: "Open navigation" }).click();
-  await expect(page.getByRole("dialog", { name: "Navigation" })).toBeVisible();
-  await expect(page.getByRole("dialog").getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Posts" })).toBeVisible();
-  await page.getByRole("button", { name: "Close navigation" }).click();
+  const places = page.getByRole("navigation", { name: "Primary" });
+  await expect(places.getByRole("link")).toHaveText(["Write", "Posts", "Ideas", "Library"]);
+  await expect(places.getByRole("link", { name: "Write" })).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "History" })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("link", { name: "New draft" })).toBeVisible();
+  await page.getByRole("button", { name: "Close history" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
@@ -103,17 +106,37 @@ test("route change: focus moves to the new heading or the main landmark, instant
     wrappers: document.querySelectorAll("[class*='page-print'], [data-route-transition]").length,
   }));
   expect(transitioning).toEqual({ viewTransitions: 0, wrappers: 0 });
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "New draft" }).click();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Write" }).click();
   await expect(page.getByRole("heading", { name: HEADING })).toBeVisible();
 });
 
-test("sidebar collapses to the rail and expands again", async ({ page }) => {
+test("the desk: four places in the bar, no sidebar, history in a drawer (button, Ctrl+B, Esc)", async ({ page }) => {
   await signInHome(page);
-  await page.getByRole("button", { name: "Collapse sidebar" }).click();
-  await expect(page.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
-  await expect(page.getByRole("complementary", { name: "Sidebar" }).getByRole("link", { name: "Posts" })).toBeVisible();
-  await page.getByRole("button", { name: "Expand sidebar" }).click();
-  await expect(page.getByRole("button", { name: "Collapse sidebar" })).toBeVisible();
+  const bar = page.getByRole("banner");
+  const main = bar.getByRole("navigation", { name: "Main" });
+  await expect(main.getByRole("link")).toHaveText([/^Write/, "Posts", "Ideas", "Library"]);
+  await expect(main.getByRole("link", { name: "Write" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("complementary")).toHaveCount(0);
+
+  const history = page.getByRole("dialog", { name: "History" });
+  await bar.getByRole("button", { name: "History", exact: true }).click();
+  await expect(history).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(history).toHaveCount(0);
+  await page.keyboard.press("Control+b");
+  await expect(history).toBeVisible();
+  await history.getByRole("link", { name: "New draft" }).click();
+  await expect(history).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: HEADING })).toBeVisible();
+
+  // A place with more than one page shows its tabs under the bar; the place stays marked on every tab.
+  await main.getByRole("link", { name: "Ideas" }).click();
+  const tabs = page.getByRole("navigation", { name: "Ideas" });
+  await expect(tabs.getByRole("link")).toHaveText(["For you", "Strategy"]);
+  await tabs.getByRole("link", { name: "Strategy" }).click();
+  await expect(page).toHaveURL(/\/strategy$/);
+  await expect(tabs.getByRole("link", { name: "Strategy" })).toHaveAttribute("aria-current", "page");
+  await expect(main.getByRole("link", { name: "Ideas" })).toHaveAttribute("aria-current", "page");
 });
 
 test("screenshots: 1440 and 390, day and night", async ({ page }) => {
