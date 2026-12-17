@@ -1,0 +1,242 @@
+/*
+ * The engraved look: paper, one-ink plates and their quiet motion. Colours come from the art tokens in
+ * packages/ui/src/tokens.css (`--art-ink`, `--art-wash`, `--lamp`), so every drawing re-inks itself per theme.
+ * All motion here is a slow loop; the reduced-motion block at the end stops it.
+ */
+
+/* ------------------------------------------------------------------ Paper */
+.coast-paper {
+  position: relative;
+  isolation: isolate;
+  background: var(--ground);
+  color: var(--text);
+}
+.coast-paper::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: var(--paper-grain);
+  mix-blend-mode: var(--paper-grain-blend);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .42 0 0 0 0 .38 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+.coast-paper > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* Engraver's hatching: a rule made of fine parallel strokes, for dividers and quiet fills. */
+.hatch-rule {
+  height: 7px;
+  background: repeating-linear-gradient(115deg, var(--art-ink) 0 1px, transparent 1px 5px);
+  opacity: 0.55;
+}
+.hatch-fill {
+  background: repeating-linear-gradient(115deg, color-mix(in srgb, var(--art-ink) 34%, transparent) 0 1px, transparent 1px 6px);
+}
+
+/* ------------------------------------------------------------------ Plates and scenes */
+.art-scene {
+  position: relative;
+  isolation: isolate;
+}
+.art-plate {
+  position: absolute;
+  inset: 0;
+  background-color: var(--art-ink);
+  opacity: var(--art-ink-strength);
+  -webkit-mask: var(--plate-1x) center / 100% 100% no-repeat;
+  mask: var(--plate-1x) center / 100% 100% no-repeat;
+}
+@supports (mask-image: image-set(url("a.webp") 1x)) {
+  .art-plate {
+    -webkit-mask-image: var(--plate-set);
+    mask-image: var(--plate-set);
+  }
+}
+.art-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+/* Watercolour wash under the line work: soft blots of the ink colour. */
+.art-wash {
+  position: absolute;
+  inset: -4% -10%;
+  background:
+    radial-gradient(42% 30% at 46% 34%, var(--art-wash), transparent 70%),
+    radial-gradient(60% 26% at 52% 82%, var(--art-wash), transparent 72%),
+    radial-gradient(36% 22% at 70% 52%, var(--art-wash), transparent 70%);
+  filter: blur(14px);
+}
+
+/* Light sources. Day: amber laid on like a wash (multiply). Night: it glows (screen). */
+.art-light {
+  mix-blend-mode: multiply;
+  opacity: var(--lamp-strength);
+}
+.dark .art-light,
+:root:not(.light) .art-light {
+  mix-blend-mode: screen;
+}
+.light .art-light {
+  mix-blend-mode: multiply;
+}
+
+.art-beam {
+  transform-box: view-box;
+  transform-origin: var(--lamp-x) var(--lamp-y);
+  animation: art-beam-turn 11s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.art-lamp-pulse {
+  animation: art-lamp-pulse 11s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+.art-flicker {
+  animation: art-flicker 5.3s steps(1, end) infinite;
+}
+.art-flicker--b {
+  animation-duration: 7.9s;
+  animation-delay: -2.1s;
+}
+.art-flicker--c {
+  animation-duration: 13s;
+  animation-delay: -6s;
+}
+.art-window-late {
+  animation: art-window-late 23s steps(1, end) infinite;
+}
+.art-bird {
+  animation: art-bird 46s linear infinite;
+}
+.art-bird--b {
+  animation-duration: 58s;
+  animation-delay: -21s;
+}
+.art-bird--c {
+  animation-duration: 67s;
+  animation-delay: -40s;
+}
+.art-twinkle {
+  animation: art-twinkle 4.6s ease-in-out infinite;
+}
+.art-spin {
+  transform-box: view-box;
+  transform-origin: 0 0;
+  animation: art-spin var(--period, 90s) linear infinite;
+}
+.art-unspin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: art-spin var(--period, 90s) linear infinite reverse;
+}
+
+/* The beam turns: it narrows to nothing as it swings past the viewer, then opens the other way. */
+@keyframes art-beam-turn {
+  0%,
+  100% {
+    transform: scaleX(1) rotate(-3deg);
+  }
+  50% {
+    transform: scaleX(-1) rotate(-3deg);
+  }
+}
+/* The lamp flares at the two moments the beam points at the viewer. */
+@keyframes art-lamp-pulse {
+  0%,
+  50%,
+  100% {
+    opacity: 0.55;
+    transform: scale(0.9);
+  }
+  25%,
+  75% {
+    opacity: 1;
+    transform: scale(1.18);
+  }
+}
+@keyframes art-flicker {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  31% {
+    opacity: 0.82;
+  }
+  34% {
+    opacity: 1;
+  }
+  62% {
+    opacity: 0.7;
+  }
+  64% {
+    opacity: 0.95;
+  }
+  66% {
+    opacity: 0.78;
+  }
+  69% {
+    opacity: 1;
+  }
+}
+@keyframes art-window-late {
+  0%,
+  38% {
+    opacity: 0;
+  }
+  39% {
+    opacity: 0.6;
+  }
+  40% {
+    opacity: 0.2;
+  }
+  41%,
+  92% {
+    opacity: 1;
+  }
+  93%,
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes art-bird {
+  from {
+    transform: translate(-180px, 0);
+  }
+  50% {
+    transform: translate(620px, -46px);
+  }
+  to {
+    transform: translate(1420px, 10px);
+  }
+}
+@keyframes art-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes art-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .art-beam,
+  .art-lamp-pulse,
+  .art-flicker,
+  .art-window-late,
+  .art-bird,
+  .art-twinkle,
+  .art-spin,
+  .art-unspin {
+    animation: none;
+  }
+}

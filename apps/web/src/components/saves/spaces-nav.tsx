@@ -7,6 +7,7 @@ import { Pin, Plus } from "lucide-react";
 import { IntentLink as Link } from "@/components/shell/intent-link";
 import { cn } from "@brandloop/ui";
 import { fetchJson, SPACES_KEY, type SpaceDto } from "@/lib/saves-client";
+import { useFeatures } from "@/components/shell/features-context";
 import { SpaceDialog } from "./space-dialog";
 
 function Spaces({ onNavigate }: { onNavigate?: () => void }) {
@@ -54,6 +55,7 @@ function Spaces({ onNavigate }: { onNavigate?: () => void }) {
 
 /** The user's spaces under "My library" in the Ideas sub-nav, pinned first, with a + that opens the new-space dialog. */
 export function SpacesNav({ onNavigate }: { onNavigate?: () => void }) {
+  if (!useFeatures().saves) return null;
   return (
     <Suspense fallback={null}>
       <Spaces onNavigate={onNavigate} />

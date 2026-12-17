@@ -2,6 +2,7 @@
 @import "@brandloop/ui/tokens.css";
 @import "@brandloop/ui/drafting.css";
 @import "lenis/dist/lenis.css";
+@import "./coast.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 

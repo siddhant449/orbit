@@ -1,3 +1,5 @@
+import { notFound } from "next/navigation";
+import { featureFlags } from "@/lib/features";
 import { AnalyticsOffline } from "@/components/analytics/analytics-offline";
 import { getAccount } from "@/lib/account";
 import { loadActivitySummary } from "@/lib/insights/load-activity";
@@ -11,6 +13,7 @@ export const metadata = { title: "Analytics" };
  * profile renders `AnalyticsDashboard` with views built by `buildAnalyticsView` instead.
  */
 export default async function AnalyticsPage() {
+  if (!featureFlags().analytics) notFound();
   const account = await getAccount();
   const profile = account.currentProfile;
   const now = new Date();

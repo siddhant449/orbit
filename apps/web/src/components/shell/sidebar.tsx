@@ -6,13 +6,13 @@ import { SearchIcon, SidebarIcon } from "@brandloop/ui/icons";
 import { ThemeSwitch } from "@/components/theme/theme-switch";
 import { cn } from "@brandloop/ui";
 import { isActive, type Section } from "@/lib/nav";
-import { useNav } from "./features-context";
+import { useFeatures, useNav } from "./features-context";
 import { SpacesNav } from "@/components/saves/spaces-nav";
 import { ChatHistory } from "@/components/chat/chat-history";
 import { Logo, LogoMark } from "./logo";
 import { MainNav, RailLink, SectionLink } from "./nav-link";
 import { ProfileMenu } from "./profile-menu";
-import { SprintCard, useSprintState } from "./sprint-card";
+import { ConnectedSprintCard } from "./sprint-card";
 
 type Handlers = { onSearch: () => void; onNavigate?: () => void };
 
@@ -30,7 +30,7 @@ export function MainSidebar({
   indicatorId = "nav-main",
 }: Handlers & { onCollapse?: () => void; indicatorId?: string }) {
   const pathname = usePathname();
-  const sprint = useSprintState();
+  const { challenge } = useFeatures();
   return (
     <div className="relative flex h-full w-[240px] shrink-0 flex-col px-3 py-[18px]">
       <div className="flex h-8 items-center justify-between gap-2 pl-2">
@@ -62,9 +62,13 @@ export function MainSidebar({
         </div>
       </div>
 
-      <div className="mb-4 mt-4">
-        <SprintCard state={sprint} active={pathname === "/challenge"} onNavigate={onNavigate} />
-      </div>
+      {challenge ? (
+        <div className="mb-4 mt-4">
+          <ConnectedSprintCard active={pathname === "/challenge"} onNavigate={onNavigate} />
+        </div>
+      ) : (
+        <div className="mt-4" />
+      )}
 
       <MainNav pathname={pathname} onNavigate={onNavigate} indicatorId={indicatorId} />
 

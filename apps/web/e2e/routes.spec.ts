@@ -17,21 +17,28 @@ const appRoutes = [
   "/",
   "/posts",
   "/ideas",
-  "/activities",
-  "/analytics",
   "/strategy",
   "/templates",
   "/images",
-  "/saves",
   "/knowledge-base",
-  "/challenge",
   "/settings",
-  "/settings/integrations",
   "/settings/memories",
-  "/settings/team",
 ];
 // Hidden until their feature is available (src/lib/features.ts); every flag is off in e2e.
-const hiddenRoutes = ["/engage", "/inspiration", "/following", "/settings/billing", "/settings/community", "/settings/help"];
+const hiddenRoutes = [
+  "/engage",
+  "/inspiration",
+  "/following",
+  "/settings/billing",
+  "/settings/community",
+  "/settings/help",
+  "/activities",
+  "/analytics",
+  "/saves",
+  "/challenge",
+  "/settings/team",
+  "/settings/integrations",
+];
 const slug = (route: string) => (route === "/" ? "home" : route.replace(/^\//, "").replace(/\//g, "-"));
 
 test("every route: axe dark and light, 390 px, screenshots", async ({ page }) => {

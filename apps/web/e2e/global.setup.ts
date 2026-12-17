@@ -17,7 +17,6 @@ import { resolveTestDatabaseUrl } from "../../../packages/db/src/test-db";
  * are seeded into it (idempotent); the account itself is created by the first signed-in visit.
  */
 const email = process.env.E2E_CLERK_USER_EMAIL;
-const E2E_PROFILE = /^E2E profile /;
 
 setup.describe.configure({ mode: "serial" });
 
@@ -64,20 +63,8 @@ setup("test user: account, default profile, no leftovers", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { name: /What are we putting out there\?/ })).toBeVisible({ timeout: 60_000 });
 
-  // Profiles left by an aborted shell.spec run, deleted from the team settings screen. Deleting the current profile
-  // clears the selection, so the account falls back to its oldest profile: the default one.
-  await page.goto("/settings/team");
-  const leftover = page.getByRole("button", { name: /^Delete E2E profile / });
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  while ((await leftover.count()) > 0) {
-    const name = ((await leftover.first().getAttribute("aria-label")) ?? "").replace(/^Delete /, "");
-    await leftover.first().click();
-    await page.getByRole("button", { name: "Delete profile" }).click();
-    await expect(page.getByText(`Deleted ${name}`)).toBeVisible();
-    await expect(page.getByRole("button", { name: `Delete ${name}`, exact: true })).toHaveCount(0);
-  }
-  await page.goto("/");
-  await expect(page.getByRole("button", { name: "Profile menu" })).not.toContainText(E2E_PROFILE);
+  // The leftover-profile cleanup used /settings/team, which is switched off in lib/features.ts (the spec that makes them is skipped).
+
 
   // Memory lines left by an aborted memories.spec run ("Runs a … design studio <stamp>"), deleted from the Memories screen.
   await page.goto("/settings/memories");

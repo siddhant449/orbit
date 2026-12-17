@@ -17,10 +17,11 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const profile = account.currentProfile;
   const timeZone = profile?.timezone ?? "UTC";
   const now = new Date();
+  const flags = featureFlags();
   const slug = params.template;
   const template = profile && typeof slug === "string" ? await ownTemplateBySlug(profile.id, slug) : null;
   const [voices, selected, strategy, latest, checklist] = profile
-    ? await Promise.all([listVoices(profile.id), getSelectedVoice(profile.id), getStrategy(profile.id), getLatestChat(profile.id), getChecklist(profile.id, { linkedinAvailable: featureFlags().linkedin })])
+    ? await Promise.all([listVoices(profile.id), getSelectedVoice(profile.id), getStrategy(profile.id), getLatestChat(profile.id), getChecklist(profile.id, { linkedinAvailable: flags.linkedin, challengeAvailable: flags.challenge, savesAvailable: flags.saves })])
     : [[], null, null, null, null];
   return (
     <HomeChat
@@ -29,7 +30,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <>
           {params.welcome === "1" && <FirstIdeas />}
           {checklist && <GettingStarted items={checklist} />}
-          <HomeCards strategy={summarizeStrategy(strategy, now, timeZone)} latestChat={latestChatOf(latest ? [latest] : [])} now={now} />
+          <HomeCards showChallenge={flags.challenge} showActivities={flags.activities} strategy={summarizeStrategy(strategy, now, timeZone)} latestChat={latestChatOf(latest ? [latest] : [])} now={now} />
         </>
       }
       voices={voices.map((v) => ({ id: v.id, name: v.name, tagline: v.tagline, own: v.kind === "OWN" }))}

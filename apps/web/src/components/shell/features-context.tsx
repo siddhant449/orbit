@@ -12,6 +12,12 @@ const NO_FEATURES: Record<FeatureId, boolean> = {
   following: false,
   community: false,
   support: false,
+  activities: false,
+  challenge: false,
+  analytics: false,
+  saves: false,
+  team: false,
+  connector: false,
 };
 
 const FeaturesContext = createContext<Record<FeatureId, boolean>>(NO_FEATURES);

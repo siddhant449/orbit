@@ -201,6 +201,11 @@ describe("getting started checklist", () => {
     expect(items.map((i) => i.id)).toEqual(["first-post", "knowledge", "template", "sprint"]);
   });
 
+  it("leaves the sprint and template-save steps out when those screens are switched off", () => {
+    const items = deriveChecklist({ documents: 0, knowledge: 0, templateSaves: 0, challengeAvailable: false, savesAvailable: false });
+    expect(items.map((i) => i.id)).toEqual(["first-post", "knowledge"]);
+  });
+
   it("shows only after finishing, and not once dismissed", async () => {
     const { userId, profileId } = await setup();
     expect(await getChecklist(profileId)).toBeNull();

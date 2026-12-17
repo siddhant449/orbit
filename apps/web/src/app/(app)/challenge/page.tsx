@@ -1,3 +1,5 @@
+import { notFound } from "next/navigation";
+import { featureFlags } from "@/lib/features";
 import { getActiveChallenge } from "@brandloop/db";
 import { EmptyState, PageBody, PageHeader } from "@/components/page";
 import { SprintView } from "@/components/sprint/sprint-view";
@@ -12,6 +14,7 @@ export const metadata = { title: "30-day challenge" };
  * challenge shows even after it ended, as a summary with Start again.
  */
 export default async function Page() {
+  if (!featureFlags().challenge) notFound();
   const profile = (await getAccount()).currentProfile;
   if (!profile) {
     return (

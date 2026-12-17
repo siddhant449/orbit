@@ -6,7 +6,8 @@ const email = process.env.E2E_CLERK_USER_EMAIL;
 
 test.skip(!email, "Set E2E_CLERK_USER_EMAIL to a Clerk dev-instance test user");
 
-test("signed-in shell: create and switch profiles, save settings", async ({ page }) => {
+// Profiles are managed on /settings/team, which is switched off in lib/features.ts; skipped until it is back on.
+test.skip("signed-in shell: create and switch profiles, save settings", async ({ page }) => {
   await page.goto("/sign-in");
   await clerk.signIn({ page, emailAddress: email! });
   await page.goto("/");
@@ -66,10 +67,10 @@ test("sidebar and command palette show no hidden surface", async ({ page }) => {
   await expect(page.getByRole("option", { name: "Posts" })).toBeVisible();
   await page.keyboard.press("Escape");
 
-  await page.goto("/settings/integrations");
+  await page.goto("/settings/memories");
   const settings = page.getByRole("navigation", { name: "Settings" });
-  await expect(settings.getByRole("link", { name: "Integrations" })).toBeVisible();
-  for (const name of ["Billing and subscription", "Community", "Talk to us"]) {
+  await expect(settings.getByRole("link", { name: "Memories" })).toBeVisible();
+  for (const name of ["Integrations", "Manage team", "Billing and subscription", "Community", "Talk to us"]) {
     await expect(settings.getByRole("link", { name })).toHaveCount(0);
   }
 });

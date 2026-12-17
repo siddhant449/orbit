@@ -51,7 +51,7 @@ describe("section nav (O3: E10-E12, D7)", () => {
 });
 
 describe("navFor (hidden surfaces)", () => {
-  const hidden = ["/engage", "/inspiration", "/following", "/settings/billing", "/settings/community", "/settings/help"];
+  const hidden = ["/engage", "/inspiration", "/following", "/settings/billing", "/settings/community", "/settings/help", "/activities", "/analytics", "/saves", "/settings/team", "/settings/integrations"];
   const off = featureFlags({});
   const hrefsOf = (n: ReturnType<typeof navFor>) => [
     ...n.primaryNav.map((i) => i.href),
@@ -59,13 +59,18 @@ describe("navFor (hidden surfaces)", () => {
     ...n.sections.flatMap((s) => [...s.matches, ...s.groups.flatMap((g) => g.items.map((i) => i.href))]),
   ];
 
-  it("with everything off, points at none of the six hidden pages and has no empty group", () => {
+  it("with everything off, points at none of the hidden pages and has no empty group", () => {
     const n = navFor(off);
     const all = hrefsOf(n);
     for (const h of hidden) expect(all).not.toContain(h);
     expect(n.sections.every((s) => s.groups.every((g) => g.items.length > 0))).toBe(true);
-    for (const keep of ["/posts", "/ideas", "/activities", "/analytics", "/settings/integrations"]) expect(all).toContain(keep);
+    for (const keep of ["/posts", "/ideas", "/strategy", "/templates", "/knowledge-base", "/settings/memories"]) expect(all).toContain(keep);
     expect(n.sections.find((s) => s.id === "settings")!.groups.map((g) => g.label)).toEqual(["Account"]);
+    expect(n.mobileTabs.map((t) => t.label)).toEqual(["Home", "Posts", "Ideas"]);
+  });
+
+  it("with linkedin on, Integrations is back", () => {
+    expect(hrefsOf(navFor({ ...off, linkedin: true }))).toContain("/settings/integrations");
   });
 
   it("with linkedin on, Engage is back", () => {

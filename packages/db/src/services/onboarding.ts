@@ -241,7 +241,7 @@ export type ChecklistItemId = "first-post" | "knowledge" | "template" | "sprint"
 export type ChecklistItem = { id: ChecklistItemId; label: string; href: string; done: boolean; comingSoon?: boolean };
 
 /** Pure: which items are done, from counts read out of real data. Sprint progress is not stored yet, LinkedIn is not connectable yet. */
-export function deriveChecklist(c: { documents: number; knowledge: number; templateSaves: number; linkedinConnected?: boolean; linkedinAvailable?: boolean }): ChecklistItem[] {
+export function deriveChecklist(c: { documents: number; knowledge: number; templateSaves: number; linkedinConnected?: boolean; linkedinAvailable?: boolean; challengeAvailable?: boolean; savesAvailable?: boolean }): ChecklistItem[] {
   const items: ChecklistItem[] = [
     { id: "first-post", label: "Write your first post", href: "/", done: c.documents > 0 },
     { id: "knowledge", label: "Add something to your knowledge base", href: "/knowledge-base", done: c.knowledge > 0 },
@@ -250,11 +250,14 @@ export function deriveChecklist(c: { documents: number; knowledge: number; templ
     { id: "linkedin", label: "Connect LinkedIn", href: "/settings/integrations", done: Boolean(c.linkedinConnected), comingSoon: true },
   ];
   // The LinkedIn step is left out of the list and its count until LinkedIn is available.
-  return c.linkedinAvailable ? items : items.filter((i) => i.id !== "linkedin");
+  // Likewise the sprint and template-save steps when those screens are switched off (they default to available).
+  return items.filter(
+    (i) => (i.id !== "linkedin" || c.linkedinAvailable) && (i.id !== "sprint" || c.challengeAvailable !== false) && (i.id !== "template" || c.savesAvailable !== false),
+  );
 }
 
 /** The checklist for a profile that finished onboarding, or null when it should not show (never onboarded, or dismissed). */
-export async function getChecklist(profileId: string, opts: { linkedinAvailable?: boolean } = {}): Promise<ChecklistItem[] | null> {
+export async function getChecklist(profileId: string, opts: { linkedinAvailable?: boolean; challengeAvailable?: boolean; savesAvailable?: boolean } = {}): Promise<ChecklistItem[] | null> {
   const { answers } = await getOnboarding(profileId);
   if (!answers.finishedAt || answers.checklistDismissed) return null;
   const [documents, knowledge, templateSaves] = await Promise.all([
@@ -262,5 +265,5 @@ export async function getChecklist(profileId: string, opts: { linkedinAvailable?
     prisma.knowledgeItem.count({ where: { profileId } }),
     prisma.savedItem.count({ where: { profileId, kind: "TEMPLATE" } }),
   ]);
-  return deriveChecklist({ documents, knowledge, templateSaves, linkedinAvailable: opts.linkedinAvailable });
+  return deriveChecklist({ documents, knowledge, templateSaves, linkedinAvailable: opts.linkedinAvailable, challengeAvailable: opts.challengeAvailable, savesAvailable: opts.savesAvailable });
 }

@@ -95,8 +95,6 @@ test("client navigation: the main region fades in, nothing flashes or shifts, th
 
   for (const { name, h1 } of [
     { name: "Posts", h1: /^Posts/ },
-    { name: "Analytics", h1: /./ },
-    { name: "Activities", h1: /Activities/ },
     { name: "Ideas", h1: /For you/ },
   ]) {
     const read = await watchSkeleton(page);
@@ -137,7 +135,7 @@ test("reduced motion: navigation swaps the screen with no fade", async ({ page }
 
 test("tab return: no entrance replays, no loading state, no scroll jump, at most one refresh", async ({ page }) => {
   await signIn(page);
-  for (const route of ["/", "/analytics", "/activities", "/posts"]) {
+  for (const route of ["/", "/posts"]) {
     await page.goto(route);
     await expect(page.locator("main h1")).toBeVisible({ timeout: 60_000 });
     // Let the first-paint entrance finish.

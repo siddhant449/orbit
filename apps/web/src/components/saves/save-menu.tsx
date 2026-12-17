@@ -6,6 +6,7 @@ import { useSWRConfig } from "swr";
 import useSWR from "swr";
 import { Bookmark, BookmarkCheck, ChevronDown } from "lucide-react";
 import { Button, Input, cn } from "@brandloop/ui";
+import { useFeatures } from "@/components/shell/features-context";
 import { fetchJson, isSavesKey, lookupSaved, SPACES_KEY, type SavedItemDto, type SavedKind, type SpaceDto } from "@/lib/saves-client";
 
 type Props = {
@@ -35,7 +36,12 @@ const box = "size-4 shrink-0 accent-[var(--accent-text)]";
  * "Save ▾": save to All saves, tick the spaces it belongs in, or make a new space on the spot. Saving twice keeps one item
  * (the server is idempotent); unticking All saves removes it from everywhere. Esc closes; the rows are native checkboxes.
  */
-export function SaveMenu({ kind, refId, snapshot, label, initialItemId, initialSaved, compact, className, onSavedChange }: Props) {
+export function SaveMenu(props: Props) {
+  // Saving is switched off in lib/features.ts: no button, no menu.
+  return useFeatures().saves ? <SaveMenuOn {...props} /> : null;
+}
+
+function SaveMenuOn({ kind, refId, snapshot, label, initialItemId, initialSaved, compact, className, onSavedChange }: Props) {
   const [open, setOpen] = useState(false);
   const [known, setKnown] = useState<Known | undefined>(initialItemId === undefined ? undefined : initialItemId === null ? null : { id: initialItemId, spaceIds: [] });
   const [busy, setBusy] = useState(false);

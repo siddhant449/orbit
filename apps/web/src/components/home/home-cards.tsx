@@ -51,13 +51,19 @@ export function HomeCards({
   strategy,
   latestChat,
   now = new Date(),
+  showChallenge = false,
+  showActivities = false,
 }: {
+  /** The challenge and activities screens are switched off in lib/features.ts; their cards render only when on. */
+  showChallenge?: boolean;
+  showActivities?: boolean;
   strategy: StrategySummary | null;
   latestChat: LatestChat | null;
   now?: Date;
 }) {
   return (
     <div className="grid w-full max-w-[760px] grid-cols-1 gap-3 md:mt-2 md:grid-cols-[repeat(auto-fit,minmax(min(192px,100%),1fr))] md:gap-3">
+      {showChallenge && (
       <Link href="/challenge" className={cn(card, "orbit-panel--interactive")} style={rise(0)}>
         <span className="flex min-w-0 flex-col gap-1 md:flex-1 md:gap-3">
           <Label>Today&apos;s post</Label>
@@ -66,7 +72,9 @@ export function HomeCards({
         </span>
         <OpenPill className="h-8 md:hidden" />
       </Link>
+      )}
 
+      {showActivities && (
       <Link href="/activities" className={cn(card, "orbit-panel--interactive")} style={rise(1)}>
         <span className="flex min-w-0 flex-col gap-1 md:flex-1 md:gap-3">
           <Label>Activities</Label>
@@ -76,6 +84,7 @@ export function HomeCards({
         </span>
         <OpenPill className="h-8 md:hidden" />
       </Link>
+      )}
 
       <Link
         href="/strategy"

@@ -45,18 +45,12 @@ const routes = (process.env.AUDIT_ROUTES?.split(",").filter((r) => r !== "none")
   "/",
   "/posts",
   "/ideas",
-  "/activities",
-  "/analytics",
   "/strategy",
   "/templates",
   "/images",
-  "/saves",
   "/knowledge-base",
-  "/challenge",
   "/settings",
-  "/settings/integrations",
   "/settings/memories",
-  "/settings/team",
   "/design",
 ]).filter(Boolean);
 

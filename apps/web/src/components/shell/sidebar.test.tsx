@@ -7,14 +7,14 @@ vi.mock("next/link", () => ({
 }));
 
 const { MainNav } = await import("./nav-link");
-const { SprintCard, sprintCopy, sprintStateOf } = await import("./sprint-card");
+const { SprintCard, ConnectedSprintCard, ConnectedSprintPill, sprintCopy, sprintStateOf } = await import("./sprint-card");
 
 describe("MainNav", () => {
-  it("renders the five links (Engage is hidden until LinkedIn is available) inside nav Main, the current one marked", () => {
+  it("renders the links that exist now (Engage is hidden until LinkedIn is available) inside nav Main, the current one marked", () => {
     const html = renderToStaticMarkup(<MainNav pathname="/ideas" />);
     expect(html).toMatch(/^<nav aria-label="Main"/);
     const names = [...html.matchAll(/<a [^>]*>([\s\S]*?)<\/a>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, "").replace("⌘J", "").trim());
-    expect(names).toEqual(["New draft", "Posts", "Ideas", "Activities", "Analytics"]);
+    expect(names).toEqual(["New draft", "Posts", "Ideas"]);
     expect(html).toMatch(/<a href="\/ideas"[^>]*aria-current="page"/);
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
   });
@@ -62,5 +62,12 @@ describe("SprintCard", () => {
     expect(sprintStateOf({ ...view, today: "2026-11-04" })).toEqual({ kind: "active", day: 1, title: "The origin story", posted: 0, planned: 22 });
     expect(sprintStateOf({ ...view, today: "2026-11-01" })).toEqual({ kind: "upcoming", startsOn: "2026-11-04" });
     expect(sprintStateOf({ ...view, today: "2026-12-10" })).toEqual({ kind: "finished", posted: 0, planned: 22 });
+  });
+});
+
+describe("the challenge card while the challenge is switched off", () => {
+  it("renders nothing in the sidebar and the mobile header", () => {
+    expect(renderToStaticMarkup(<ConnectedSprintCard />)).toBe("");
+    expect(renderToStaticMarkup(<ConnectedSprintPill />)).toBe("");
   });
 });

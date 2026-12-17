@@ -19,6 +19,11 @@ describe("featureFlags", () => {
     expect(f.billing).toBe(true);
     expect([f.swipeFile, f.following, f.community, f.support]).toEqual([false, false, false, false]);
   });
+
+  it("activities, challenge, analytics, saves, team and the connector are switched off", () => {
+    const f = featureFlags({ BILLING_ENABLED: "1", LINKEDIN_CLIENT_ID: "a", LINKEDIN_CLIENT_SECRET: "b", TOKEN_ENCRYPTION_KEY: "c" });
+    expect([f.activities, f.challenge, f.analytics, f.saves, f.team, f.connector]).toEqual(Array(6).fill(false));
+  });
 });
 
 describe("isRouteAvailable", () => {
@@ -28,5 +33,17 @@ describe("isRouteAvailable", () => {
     expect(isRouteAvailable("/engage?view=leads", off)).toBe(false);
     expect(isRouteAvailable("/posts", off)).toBe(true);
     expect(isRouteAvailable("/engage", { ...off, engage: true })).toBe(true);
+  });
+
+  it("switches off activities, challenge, analytics, saves and team", () => {
+    const off = featureFlags({});
+    for (const r of ["/activities", "/challenge", "/analytics", "/saves", "/settings/team"]) expect(isRouteAvailable(r, off)).toBe(false);
+  });
+
+  it("integrations is available when the connector or linkedin is on", () => {
+    const off = featureFlags({});
+    expect(isRouteAvailable("/settings/integrations", off)).toBe(false);
+    expect(isRouteAvailable("/settings/integrations", { ...off, linkedin: true })).toBe(true);
+    expect(isRouteAvailable("/settings/integrations", { ...off, connector: true })).toBe(true);
   });
 });
