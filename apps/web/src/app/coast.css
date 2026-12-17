@@ -63,6 +63,59 @@
   overflow: visible;
   pointer-events: none;
 }
+/* A drawing that uses the page as its canvas: pinned to the bottom right, sized by height, free to bleed off the edge. */
+.art-stage {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+/* Light drawn the way the rest is drawn: rows of pen dots leaving the lamp. */
+.art-ray {
+  fill: none;
+  stroke: var(--art-ray);
+  stroke-width: 3.2;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 13;
+  animation: art-ray-march 2.6s linear infinite;
+}
+.art-night-only {
+  opacity: var(--art-night);
+}
+.art-boat {
+  transform-box: fill-box;
+  transform-origin: 50% 90%;
+  animation: art-bob 5.6s ease-in-out infinite alternate;
+}
+/* Redrawn every frame (see BoilFilter). */
+.art-boil {
+  filter: url(#art-boil);
+}
+/* The drawing arrives from the page edge, as if inked in. */
+.art-stage--ink {
+  animation: art-ink-in 1.9s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+/* A pen stroke that draws itself once. Needs pathLength="1" on the path. */
+.art-draw {
+  fill: none;
+  stroke: var(--art-ink);
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: art-draw 0.9s 0.9s cubic-bezier(0.3, 0.6, 0.2, 1) forwards;
+}
+.art-lap {
+  animation: art-lap 6.5s ease-in-out infinite alternate;
+}
+
+/* A rule made of pen dots. */
+.stipple-rule {
+  height: 3px;
+  background-image: radial-gradient(circle, var(--art-ink) 1.1px, transparent 1.4px);
+  background-size: 9px 3px;
+  opacity: 0.7;
+}
+
 /* Watercolour wash under the line work: soft blots of the ink colour. */
 .art-wash {
   position: absolute;
@@ -90,7 +143,7 @@
 .art-beam {
   transform-box: view-box;
   transform-origin: var(--lamp-x) var(--lamp-y);
-  animation: art-beam-turn 11s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  animation: art-beam-turn 18s cubic-bezier(0.45, 0, 0.55, 1) infinite;
 }
 .art-lamp-pulse {
   animation: art-lamp-pulse 11s cubic-bezier(0.45, 0, 0.55, 1) infinite;
@@ -138,10 +191,10 @@
 @keyframes art-beam-turn {
   0%,
   100% {
-    transform: scaleX(1) rotate(-3deg);
+    transform: scaleX(1);
   }
   50% {
-    transform: scaleX(-1) rotate(-3deg);
+    transform: scaleX(-1);
   }
 }
 /* The lamp flares at the two moments the beam points at the viewer. */
@@ -222,6 +275,42 @@
     opacity: 1;
   }
 }
+@keyframes art-ray-march {
+  to {
+    stroke-dashoffset: -13.1;
+  }
+}
+@keyframes art-bob {
+  from {
+    transform: rotate(-1.4deg) translateY(-1.5px);
+  }
+  to {
+    transform: rotate(1.6deg) translateY(1.5px);
+  }
+}
+@keyframes art-ink-in {
+  from {
+    clip-path: inset(-50% -50% -50% 100%);
+    opacity: 0.2;
+  }
+  to {
+    clip-path: inset(-50%);
+    opacity: 1;
+  }
+}
+@keyframes art-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes art-lap {
+  from {
+    transform: translateX(-7px);
+  }
+  to {
+    transform: translateX(7px);
+  }
+}
 @keyframes art-spin {
   to {
     transform: rotate(360deg);
@@ -236,7 +325,18 @@
   .art-bird,
   .art-twinkle,
   .art-spin,
-  .art-unspin {
+  .art-unspin,
+  .art-ray,
+  .art-boat,
+  .art-lap,
+  .art-stage--ink {
     animation: none;
+  }
+  .art-draw {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .art-boil {
+    filter: none;
   }
 }

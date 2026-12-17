@@ -1,10 +1,11 @@
 import Link from "next/link";
+import "@/app/(marketing)/marketing.css";
 import { OrbitMark, Ph } from "./ui";
 
 /** Privacy / Terms stand-ins: real routes so the footer has no dead links; the body is a launch-blocking placeholder. */
 export function LegalPage({ title }: { title: string }) {
   return (
-    <>
+    <div className="mk dark">
       <header className="nav" style={{ animation: "none" }}>
         <Link href="/" className="nav__home" aria-label="Orbit home">
           <OrbitMark />
@@ -22,6 +23,6 @@ export function LegalPage({ title }: { title: string }) {
           </p>
         </div>
       </main>
-    </>
+    </div>
   );
 }
