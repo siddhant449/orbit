@@ -27,6 +27,10 @@
   position: relative;
   z-index: 1;
 }
+/* The hero's drawing runs up behind the header, so the header has to lie above it or its buttons cannot be pressed. */
+.coast-paper > header {
+  z-index: 3;
+}
 
 /* The app's sheet: the same paper and grain as the public pages, held to the window (the page scrolls inside it). */
 .desk-paper {
@@ -60,11 +64,14 @@
 
 /* ------------------------------------------------------------------ Layout */
 /* One measure for the whole page: the same margin left and right, so type and art share their edges. */
+.coast-paper {
+  --gutter: clamp(20px, 5vw, 88px);
+}
 .coast-wrap {
   width: 100%;
   max-width: 1760px;
   margin-inline: auto;
-  padding-inline: clamp(20px, 5vw, 88px);
+  padding-inline: var(--gutter);
 }
 .coast-rule {
   height: 1px;
@@ -93,36 +100,51 @@
   background: var(--ground);
   color: var(--text);
 }
+/* The footer's words sit on the dark water: the harbour fades out under them. */
+.coast-footer {
+  background: linear-gradient(transparent, color-mix(in srgb, var(--ground) 86%, transparent) 46%, var(--ground) 100%);
+}
+/* The footer is one screen tall. On a wide, short screen the harbour is taller than that, so its sky fades out at the top. */
+.coast-footer-scene {
+  -webkit-mask-image: linear-gradient(transparent 2%, #000 26%);
+  mask-image: linear-gradient(transparent 2%, #000 26%);
+}
 
 /* ------------------------------------------------------------------ Plates */
+/* The picture is the plate's only mask. While it is on its way the browser paints nothing; with a second mask layer
+   beside it, the browser would drop the missing picture and paint the plate as a sheet of solid colour. */
 .art-plate {
   position: absolute;
   inset: 0;
   background-color: var(--art-ink);
   opacity: 0;
   transition: opacity 900ms ease;
-  -webkit-mask-image: var(--plate-1x, none), var(--plate-fade, linear-gradient(#000, #000));
-  mask-image: var(--plate-1x, none), var(--plate-fade, linear-gradient(#000, #000));
-  -webkit-mask-size: 100% 100%;
-  mask-size: 100% 100%;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-composite: source-in;
-  mask-composite: intersect;
+  -webkit-mask: var(--plate-1x, none) center / 100% 100% no-repeat;
+  mask: var(--plate-1x, none) center / 100% 100% no-repeat;
 }
 @supports (mask-image: image-set(url("a.webp") 1x)) {
   .art-plate {
-    -webkit-mask-image: var(--plate-set, none), var(--plate-fade, linear-gradient(#000, #000));
-    mask-image: var(--plate-set, none), var(--plate-fade, linear-gradient(#000, #000));
+    -webkit-mask-image: var(--plate-set, none);
+    mask-image: var(--plate-set, none);
   }
 }
 .art-plate[data-on="true"] {
   opacity: var(--plate-strength, var(--art-ink-strength));
 }
-/* The pier drawing leaves room for the headline: on wide screens it thins out toward its top left corner. */
+/* A plate that flickers does so only once it is painted. */
+.art-plate.art-glint:not([data-on="true"]) {
+  animation: none;
+}
+/* The pier drawing leaves room for the headline: on wide screens it thins out toward its top left corner. The fade is
+   on a box round the plate, so the plate keeps the picture as its one mask. */
+.pier-fade {
+  position: absolute;
+  inset: 0;
+}
 @media (min-width: 1024px) {
-  .pier-plate {
-    --plate-fade: radial-gradient(ellipse 40% 64% at 0% 22%, transparent 56%, #000 100%);
+  .pier-fade {
+    -webkit-mask: radial-gradient(ellipse 40% 64% at 0% 22%, transparent 56%, #000 100%);
+    mask: radial-gradient(ellipse 40% 64% at 0% 22%, transparent 56%, #000 100%);
   }
 }
 /* A drawing placed on the page: sized by its own proportions, free to run off the edge. */
@@ -195,10 +217,26 @@
   animation-delay: -2s;
 }
 
-/* Gulls: two drawings of the wings, swapped, while the bird crosses the sky. */
-.art-gull {
-  animation: art-gull-cross var(--cross, 60s) linear infinite;
-  animation-delay: var(--start, 0s);
+/* Gulls: two drawings of the wings, swapped. Each bird keeps to its own part of the sky, well apart from the others,
+   and drifts there on a slow path made of a sideways swing and an up-and-down swing that never line up. */
+.art-flock {
+  transform: translateY(var(--flock-dy, 0px));
+}
+.art-sway-x {
+  animation: art-drift-x var(--tx) ease-in-out var(--sx) infinite alternate;
+}
+.art-sway-y {
+  animation: art-drift-y var(--ty) ease-in-out var(--sy) infinite alternate;
+}
+/* A phone shows less sky: the birds fly a little lower, clear of the buttons, and the two over the far sky stay away. */
+@media (max-width: 640px) {
+  .art-flock {
+    --flock-dy: 60px;
+    --sway-y: 0.7;
+  }
+  .art-gull-far {
+    display: none;
+  }
 }
 .art-gull path {
   fill: none;
@@ -256,6 +294,778 @@
 }
 .coast-qa[open] .coast-qa__mark {
   transform: rotate(45deg);
+}
+
+/* ------------------------------------------------------------------ Header */
+/* Stays at the top of the window. Clear over the hero; once the page has moved it sits on a strip of paper, a little
+   shorter than its own box so nothing below it jumps. It steps out of the way while the night footer fills the screen. */
+.coast-paper > header.coast-header {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  height: 80px;
+  pointer-events: none;
+  transition: transform 460ms var(--ease-out);
+}
+.coast-header::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 14px;
+  background: color-mix(in srgb, var(--ground) 90%, transparent);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--line-control);
+  opacity: 0;
+  transition: opacity 300ms ease;
+}
+.coast-header > div {
+  position: relative;
+  transition: transform 460ms var(--ease-out);
+}
+.coast-header > div > * {
+  pointer-events: auto;
+}
+.coast-header[data-moved="true"]::before {
+  opacity: 1;
+}
+.coast-header[data-moved="true"] > div {
+  transform: translateY(-7px);
+}
+.coast-header[data-away="true"] {
+  transform: translateY(-100%);
+}
+/* The header's own button appears once the hero's has scrolled away. */
+.coast-header__start {
+  transition:
+    opacity 300ms ease,
+    background-color 200ms ease;
+}
+.coast-header[data-moved="false"] .coast-header__start {
+  opacity: 0;
+  visibility: hidden;
+}
+/* The links to the parts of the page: set in the heading face. Under the pointer a pale wash is brushed in behind the
+   words (the painted buttons, below); the link for the part being read is set in the full text colour. */
+.coast-nav {
+  gap: 6px;
+}
+.coast-nav__link {
+  padding: 12px 18px 13px;
+  font-size: 18.5px;
+  color: var(--text-2);
+}
+.coast-nav__link:hover,
+.coast-nav__link[aria-current] {
+  color: var(--text);
+}
+
+/* ------------------------------------------------------------------ Posts */
+/* A post as it looks in a feed. The round picture is a wash of ink with an initial, not a photograph of anyone. */
+.coast-avatar {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid var(--accent-wash-line);
+  background: var(--accent-wash);
+  font-family: var(--font-display);
+  font-size: 21px;
+  line-height: 1;
+  color: var(--accent-text);
+}
+.coast-avatar--small {
+  width: 26px;
+  height: 26px;
+  font-size: 14px;
+}
+.coast-avatar--large {
+  position: relative;
+  width: 70px;
+  height: 70px;
+  border: 3px solid var(--panel);
+  background: linear-gradient(var(--accent-wash), var(--accent-wash)), var(--panel);
+  font-size: 33px;
+}
+/* The band across the top of a profile: a wash of ink with one of the harbour drawings on it. */
+.coast-cover {
+  position: relative;
+  height: 96px;
+  overflow: hidden;
+  border-bottom: 1px solid var(--line-3);
+  background: var(--accent-wash);
+}
+/* The box a post is started in, with a waiting caret. */
+.coast-field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid var(--line-control);
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.coast-caret {
+  width: 1.5px;
+  height: 18px;
+  margin-left: 3px;
+  background: var(--accent-text);
+  animation: coast-caret 1.1s steps(1) infinite;
+}
+/* Words the product noticed in your writing: washed and underlined in pen. */
+.coast-noticed {
+  border-radius: 2px;
+  background: var(--accent-wash);
+  text-decoration: underline;
+  text-decoration-color: var(--accent-text);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+/* Two of your posts, one lying on the other. */
+.coast-stack__back {
+  position: relative;
+  transform: rotate(-3deg) translate(10px, 8px);
+}
+.coast-stack__front {
+  position: relative;
+  z-index: 1;
+  margin-top: -26px;
+  transform: rotate(1.4deg);
+}
+/* The same post three times over, from three people. */
+.coast-samey {
+  position: relative;
+  height: 196px;
+}
+.coast-samey__post {
+  position: absolute;
+  top: calc(var(--i) * 20px);
+  left: calc(var(--i) * 27%);
+  width: min(250px, 46%);
+  border-style: dashed;
+  border-color: var(--line-control);
+  transform: rotate(calc((var(--i) - 1) * 3.5deg));
+}
+/* On a phone the three sit in a loose pile down the page, each covering the foot of the one before. */
+@media (max-width: 767px) {
+  .coast-samey {
+    height: auto;
+  }
+  .coast-samey__post {
+    position: relative;
+    top: auto;
+    left: auto;
+    width: 80%;
+    margin-left: calc(var(--i) * 10%);
+    transform: rotate(calc((var(--i) - 1) * 1.6deg));
+  }
+  .coast-samey__post + .coast-samey__post {
+    margin-top: -30px;
+  }
+}
+
+/* ------------------------------------------------------------------ The thought */
+/* Lies over the pier drawing; every position is a fraction of the drawing, so it stays over the woman's head. */
+.thought {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.thought__ring {
+  position: absolute;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 1.5px solid var(--art-ink);
+  background: var(--ground);
+  translate: -50% -50%;
+  animation: thought-pop 420ms var(--ease-out) both;
+  animation-delay: calc(1300ms + var(--i) * 220ms);
+}
+.thought__ring:nth-child(1) {
+  left: 72.7%;
+  top: 44.9%;
+  width: max(5px, 0.62%);
+}
+.thought__ring:nth-child(2) {
+  left: 73.6%;
+  top: 42.9%;
+  width: max(8px, 0.98%);
+}
+.thought__ring:nth-child(3) {
+  left: 74.9%;
+  top: 40.5%;
+  width: max(11px, 1.4%);
+}
+.thought__cloud {
+  position: absolute;
+  left: 80.5%;
+  bottom: 61.6%;
+  display: grid;
+  width: clamp(168px, 29%, 350px);
+  translate: -50% 0;
+  transform-origin: 22% 100%;
+  animation:
+    thought-in 700ms var(--ease-out) 1950ms both,
+    thought-float 7s ease-in-out 2700ms infinite alternate;
+}
+.thought__cloud svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.thought__cloud path {
+  fill: color-mix(in srgb, var(--ground) 88%, transparent);
+  stroke: var(--art-ink);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.thought__cloud p {
+  position: relative;
+  grid-area: 1 / 1;
+  align-self: center;
+  padding: 17% 15%;
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: clamp(14.5px, 1.42vw, 21px);
+  line-height: 1.28;
+  text-align: center;
+  text-wrap: balance;
+  color: var(--text);
+}
+.thought__cloud p span {
+  animation: thought-word 520ms ease both;
+  animation-delay: calc(var(--t0, 0ms) + var(--i) * 85ms);
+}
+.thought__cloud .thought__sizer {
+  visibility: hidden;
+}
+@media (max-width: 767px) {
+  .thought__ring:nth-child(1) {
+    left: 72.4%;
+    top: 44.4%;
+  }
+  .thought__ring:nth-child(2) {
+    left: 72.7%;
+    top: 42.2%;
+  }
+  .thought__ring:nth-child(3) {
+    left: 73.1%;
+    top: 39.8%;
+  }
+  /* The drawing runs past both edges of a phone, so the cloud sits further left to stay on the screen. */
+  .thought__cloud {
+    left: 68%;
+    bottom: 62.6%;
+    transform-origin: 66% 100%;
+  }
+}
+
+
+/* The label in a post's corner: says it is an example. */
+.coast-tag {
+  flex-shrink: 0;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line-control);
+  font-size: 10.5px;
+  font-weight: 560;
+  letter-spacing: 0.12em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+/* The version nobody wrote: flatter, on a dashed sheet. */
+.coast-post--plain {
+  border-style: dashed;
+  border-color: var(--line-control);
+  background: transparent;
+  box-shadow: none;
+}
+.coast-post--plain .coast-post__body {
+  color: var(--text-2);
+}
+/* A tired phrase, marked the way an editor marks it. */
+.coast-tired {
+  text-decoration: underline wavy var(--lamp);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 4px;
+}
+.coast-write {
+  animation: coast-write 900ms cubic-bezier(0.3, 0.6, 0.2, 1) both;
+  animation-delay: var(--d, 0ms);
+}
+
+/* ------------------------------------------------------------------ One idea, four versions */
+.coast-tabs {
+  display: grid;
+  gap: 4px;
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .coast-tabs {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+/* On a phone the four are one row to swipe, so the post under them stays near the top of the screen. */
+@media (max-width: 639px) {
+  .coast-tabs {
+    display: flex;
+    gap: 8px;
+    margin-inline: calc(-1 * var(--gutter));
+    padding-inline: var(--gutter);
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: var(--gutter);
+    scrollbar-width: none;
+  }
+  .coast-tabs::-webkit-scrollbar {
+    display: none;
+  }
+  .coast-tabs .coast-tab {
+    flex: 0 0 auto;
+    padding: 11px 18px 12px 20px;
+    border: 1px solid var(--line-control);
+    white-space: nowrap;
+  }
+}
+.coast-tab {
+  position: relative;
+  padding: 15px 18px 16px 22px;
+  border-radius: 12px;
+  text-align: left;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background-color 220ms ease,
+    color 220ms ease;
+}
+.coast-tab::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 14px;
+  bottom: 14px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent-text);
+  transform: scaleY(0);
+  transform-origin: 50% 0;
+  transition: transform 380ms var(--ease-out);
+}
+.coast-tab:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent-wash) 55%, transparent);
+}
+.coast-tab[aria-selected="true"] {
+  color: var(--text);
+  background: var(--accent-wash);
+}
+.coast-tab[aria-selected="true"]::before {
+  transform: none;
+}
+.coast-swap__line {
+  animation: coast-rise 480ms var(--ease-out) both;
+  animation-delay: var(--d, 0ms);
+}
+.coast-notes {
+  display: grid;
+  gap: 24px;
+}
+.coast-note {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--accent-text);
+  animation: coast-rise 480ms var(--ease-out) both;
+  animation-delay: var(--d, 0ms);
+}
+.coast-note::before {
+  content: "\2014";
+}
+@media (max-width: 767px) {
+  .coast-notes {
+    gap: 6px;
+  }
+}
+
+/* A chatbot and the product as two desks. The chatbot's is a dashed outline; the product's is washed with ink. */
+.coast-versus {
+  display: grid;
+  gap: 72px 28px;
+}
+@media (min-width: 900px) {
+  .coast-versus {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.coast-versus__side {
+  position: relative;
+  padding: clamp(22px, 2.4vw, 34px);
+  border-radius: 20px;
+}
+.coast-versus__side--plain {
+  border: 1px dashed var(--line-control);
+}
+.coast-versus__side--ours {
+  border: 1px solid var(--accent-wash-line);
+  background: var(--panel);
+  box-shadow: 0 28px 64px -34px rgba(20, 26, 58, 0.4);
+}
+.coast-versus dl > div {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 14px;
+  align-items: baseline;
+  padding: 15px 0;
+  border-top: 1px solid var(--line-control);
+}
+.coast-versus dt {
+  font-size: 11.5px;
+  font-weight: 560;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.coast-versus dd {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 15.5px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+.coast-versus dd svg {
+  margin-top: 3px;
+}
+.coast-versus__side--ours dd {
+  font-weight: 500;
+  color: var(--text);
+}
+@media (max-width: 520px) {
+  .coast-versus dl > div {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+}
+
+/* ------------------------------------------------------------------ Sheets that play */
+/* Parts of a sheet that come in one after another once the sheet is in view (`--seq` is the wait in ms). Without
+   script, and before the page is ready, they simply show. */
+.fx-ready [data-reveal] .coast-seq {
+  opacity: 0;
+  transform: translate3d(0, 8px, 0);
+  transition:
+    opacity 500ms ease,
+    transform 600ms var(--ease-out);
+  transition-delay: calc(var(--seq, 0) * 1ms);
+}
+.fx-ready [data-reveal].is-in .coast-seq {
+  opacity: 1;
+  transform: none;
+}
+/* A line struck out in pen, left to right. */
+.coast-strike {
+  text-decoration: none;
+  background: linear-gradient(var(--accent-text), var(--accent-text)) no-repeat 0 56% / 100% 1.5px;
+}
+.fx-ready [data-reveal] .coast-strike {
+  background-size: 0% 1.5px;
+  transition: background-size 800ms cubic-bezier(0.3, 0.6, 0.2, 1) 500ms;
+}
+.fx-ready [data-reveal].is-in .coast-strike {
+  background-size: 100% 1.5px;
+}
+
+/* ------------------------------------------------------------------ What is inside */
+.coast-tile {
+  padding: 14px 14px 26px;
+  border-radius: 18px;
+  border: 1px solid var(--line-control);
+  background: color-mix(in srgb, var(--panel) 45%, transparent);
+}
+.coast-tile > h3,
+.coast-tile > p {
+  padding-inline: 10px;
+}
+.coast-tile__view {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 244px;
+  padding: 14px 18px;
+  overflow: hidden;
+  border-radius: 11px;
+  border: 1px solid var(--panel-border);
+  background: var(--panel);
+}
+/* A small feed post inside a tile. */
+.coast-mini {
+  padding: 12px 13px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line-3);
+  background: var(--ground);
+  transition: transform 520ms var(--ease-out);
+}
+.coast-tile:hover .coast-mini {
+  transform: translateY(-3px);
+}
+/* The name of a part of a template. */
+.coast-part {
+  flex-shrink: 0;
+  width: 50px;
+  padding: 2px 0;
+  border-radius: 5px;
+  background: var(--accent-wash);
+  font-size: 9.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1.5;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+/* Lines of text still to be written: `--n` of them. */
+.coast-bars {
+  display: block;
+  height: calc(var(--n, 1) * 11px - 5px);
+  margin-top: 4px;
+  background: repeating-linear-gradient(var(--line-control) 0 5px, transparent 5px 11px);
+  border-radius: 3px;
+  opacity: 0.45;
+}
+/* A document carousel: the slide in view, the ones after it, the page count. */
+.coast-deck {
+  position: relative;
+  overflow: hidden;
+  border-radius: 7px;
+  border: 1px solid var(--line-3);
+}
+.coast-deck__row {
+  display: flex;
+  gap: 6px;
+  padding: 7px 0 7px 7px;
+  transition: transform 700ms var(--ease-out);
+}
+.coast-tile:hover .coast-deck__row {
+  transform: translateX(-78px);
+}
+.coast-slide {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  flex-shrink: 0;
+  width: 72px;
+  height: 78px;
+  padding: 7px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--accent-wash-line);
+  background: var(--panel);
+  font-family: var(--font-display);
+  font-size: 12px;
+  line-height: 1.08;
+  color: var(--text);
+}
+.coast-slide[data-first="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.coast-slide__foot {
+  font-family: var(--font-ui);
+  font-size: 7.5px;
+  font-weight: 560;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+.coast-deck__next {
+  position: absolute;
+  top: 35px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--ground);
+}
+.coast-deck__bar {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-top: 1px solid var(--line-3);
+  font-size: 9.5px;
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+/* ------------------------------------------------------------------ The voyage */
+/* A strip of sea held to the foot of the window while the steps pass. `--voyage` (0 to 1) is how far the ship has come. */
+.voyage-sea {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding: 30px 0 14px;
+  pointer-events: none;
+  background: linear-gradient(transparent, color-mix(in srgb, var(--ground) 88%, transparent) 36%, var(--ground) 68%);
+}
+.voyage-track {
+  position: relative;
+  height: 124px;
+}
+.voyage-line,
+.voyage-done svg {
+  position: absolute;
+  left: 0;
+  top: 84px;
+  width: 100%;
+  height: 14px;
+  overflow: visible;
+}
+.voyage-line path,
+.voyage-done path {
+  fill: none;
+  stroke-linecap: round;
+}
+.voyage-line path {
+  stroke: var(--line-control);
+  stroke-width: 1.3;
+}
+.voyage-done {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 calc((1 - var(--voyage, 0)) * 100%) 0 0);
+}
+.voyage-done path {
+  stroke: var(--accent-text);
+  stroke-width: 1.9;
+}
+.voyage-mark {
+  position: absolute;
+  top: 105px;
+  transform: translateX(-50%);
+  font-size: 11.5px;
+  font-weight: 560;
+  letter-spacing: 0.16em;
+  line-height: 1.5;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--text-3);
+  transition: color 320ms ease;
+}
+.voyage-mark[data-edge="start"] {
+  transform: none;
+}
+.voyage-mark[data-edge="end"] {
+  transform: translateX(-100%);
+}
+.voyage-mark[data-on="true"] {
+  color: var(--accent-text);
+}
+.voyage-boat {
+  position: absolute;
+  top: 5px;
+  left: calc(var(--voyage, 0) * 100%);
+  width: 56px;
+  margin-left: -28px;
+}
+.voyage-bob {
+  transform-origin: 50% 92%;
+  animation: voyage-bob 3.4s ease-in-out infinite alternate;
+}
+@media (max-width: 640px) {
+  .voyage-sea {
+    padding-top: 22px;
+  }
+  .voyage-track {
+    height: 96px;
+  }
+  .voyage-line,
+  .voyage-done svg {
+    top: 58px;
+  }
+  .voyage-mark {
+    top: 78px;
+  }
+  .voyage-boat {
+    top: 3px;
+    width: 40px;
+    margin-left: -20px;
+  }
+  .voyage-mark {
+    font-size: 10px;
+    letter-spacing: 0.08em;
+  }
+}
+
+@keyframes ink-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes coast-caret {
+  50% {
+    opacity: 0;
+  }
+}
+@keyframes thought-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+@keyframes thought-in {
+  from {
+    opacity: 0;
+    transform: scale(0.86) translateY(8px);
+  }
+}
+@keyframes thought-float {
+  to {
+    transform: translateY(-5px);
+  }
+}
+@keyframes thought-word {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes coast-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0);
+  }
+}
+@keyframes coast-write {
+  from {
+    opacity: 0;
+    clip-path: inset(0 100% 0 0);
+  }
+  25% {
+    opacity: 1;
+  }
+  to {
+    opacity: 1;
+    clip-path: inset(0 0 0 0);
+  }
+}
+@keyframes voyage-bob {
+  from {
+    transform: rotate(-2.4deg);
+  }
+  to {
+    transform: rotate(2.4deg) translateY(1.5px);
+  }
 }
 
 @keyframes art-draw {
@@ -321,17 +1131,20 @@
     opacity: 1;
   }
 }
-@keyframes art-gull-cross {
+@keyframes art-drift-x {
   from {
-    transform: translate(var(--from-x, 2900px), var(--from-y, 0px));
-    opacity: 1;
-  }
-  80% {
-    opacity: 1;
+    transform: translateX(calc(-1 * var(--rx)));
   }
   to {
-    transform: translate(var(--to-x, -200px), var(--to-y, -60px));
-    opacity: 0;
+    transform: translateX(var(--rx));
+  }
+}
+@keyframes art-drift-y {
+  from {
+    transform: translateY(calc(-1 * var(--ry) * var(--sway-y, 1)));
+  }
+  to {
+    transform: translateY(calc(var(--ry) * var(--sway-y, 1)));
   }
 }
 @keyframes art-frame-a {
@@ -362,11 +1175,300 @@
   }
 }
 
+/* ------------------------------------------------------------------ Painted buttons */
+/* A button here is one stroke of watercolour with the words set on it (components/coast/ink.tsx). The stroke is a
+   picture of paint, not a shape: its edge wavers, pigment gathers along it, the colour inside is uneven, and at the
+   right the brush runs dry and leaves streaks and a few drops (public/art/paint-*.webp, made by
+   scripts/art/make-plates.py). `ink--full` is painted in full colour, for the one main action, and is the only
+   stroke that shows without being asked. `ink--line` and `ink--quiet` are bare words; under the pointer a thin wash
+   is brushed in behind them from the left. The paint begins where the button's box begins, so a button lines up
+   with the text above it, and its dry end runs out past the box on the right. */
+.ink {
+  position: relative;
+  isolation: isolate;
+  font-family: var(--font-display);
+  line-height: 1;
+  letter-spacing: 0.012em;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition: scale 200ms ease;
+}
+.ink:active {
+  scale: 0.985;
+}
+/* The stroke's box: wider and taller than the button, as the picture has bare paper round the paint. */
+.ink__paint {
+  position: absolute;
+  left: -2.7%;
+  top: -31%;
+  z-index: -1;
+  width: 124%;
+  height: 162%;
+  background: var(--accent);
+  -webkit-mask: var(--stroke, url("/art/paint-a.webp")) center / 100% 100% no-repeat;
+  mask: var(--stroke, url("/art/paint-a.webp")) center / 100% 100% no-repeat;
+  transition: background-color 260ms ease;
+}
+/* A small button gets a lower stroke, so that it sits inside the header's strip. */
+.ink--sm .ink__paint {
+  top: -23%;
+  height: 146%;
+}
+/* Full colour; a little deeper under the pointer. */
+.ink--full:hover .ink__paint,
+.ink--full:focus-visible .ink__paint {
+  background-color: color-mix(in srgb, var(--accent) 84%, #000);
+}
+.dark .ink--full:hover .ink__paint,
+.dark .ink--full:focus-visible .ink__paint {
+  background-color: color-mix(in srgb, var(--accent) 80%, #fff);
+}
+/* Bare words. The wash is thin, pale inside and darker where the colour pooled along its edge. It waits unseen, is
+   brushed on from the left when the pointer comes, and dries away when it leaves. */
+.ink--line .ink__paint,
+.ink--quiet .ink__paint {
+  --stroke: url("/art/paint-c.webp");
+  opacity: 0;
+  clip-path: inset(-10% 100% -10% -4%);
+  transition:
+    opacity 380ms ease,
+    clip-path 0s linear 380ms;
+}
+.ink--line:hover .ink__paint,
+.ink--line:focus-visible .ink__paint,
+.ink--quiet:hover .ink__paint,
+.ink--quiet:focus-visible .ink__paint {
+  opacity: 0.62;
+  clip-path: inset(-10% -4% -10% -4%);
+  transition:
+    clip-path 620ms cubic-bezier(0.3, 0.7, 0.2, 1),
+    opacity 120ms ease;
+}
+.ink--quiet .ink__paint {
+  top: -18%;
+  height: 136%;
+}
+/* On a narrow screen the second button has no room at its sides: its words start where the box does, so that they
+   sit beside the main button, or, on a narrower screen still, under it on the same edge as the rest of the text. */
+@media (max-width: 639px) {
+  .ink--line {
+    padding-inline: 0;
+  }
+  .ink--line .ink__paint {
+    left: -13%;
+    width: 136%;
+  }
+}
+
+/* ------------------------------------------------------------------ The bridge */
+/* Joins the trouble (posts that all read alike) to the answer below it (components/coast/bridge.tsx): a wooden bridge
+   sketched in pen, winding down from the one to the other over two strokes of pale wash for water, with a note in its
+   bend and a rowing boat beside it. Narrow: a small drawing between the two parts, the note at its side. Wide: it
+   stands in the open side beside the heading and reaches up into the gap between the parts. */
+.bridge {
+  position: relative;
+  margin-bottom: 26px;
+  pointer-events: none;
+}
+.bridge__art {
+  position: relative;
+  width: min(62%, 250px);
+  margin-left: auto;
+  aspect-ratio: 440 / 500;
+}
+/* The walk runs on past the foot of the drawing; there the lines die away, so it has no cut end. */
+.bridge__lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  opacity: var(--art-ink-strength);
+  -webkit-mask: linear-gradient(#000 84%, transparent 99%);
+  mask: linear-gradient(#000 84%, transparent 99%);
+}
+.bridge__lines path {
+  fill: none;
+  stroke: var(--art-ink);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* The boards are solid: they hide the piles and the water under them, and carry a thin wash of their own. */
+.bridge__lines .bridge__deck {
+  fill: var(--ground);
+  stroke: none;
+}
+.bridge__lines .bridge__boards {
+  fill: var(--art-ink);
+  fill-opacity: 0.11;
+  stroke: none;
+}
+.bridge__water {
+  position: absolute;
+  aspect-ratio: 560 / 164;
+  background: var(--accent);
+  -webkit-mask: url("/art/paint-c.webp") center / 100% 100% no-repeat;
+  mask: url("/art/paint-c.webp") center / 100% 100% no-repeat;
+  opacity: 0.4;
+}
+.bridge__water--far {
+  left: 30%;
+  top: 31%;
+  width: 78%;
+  rotate: -3deg;
+}
+.bridge__water--near {
+  left: 6%;
+  top: 77%;
+  width: 98%;
+  rotate: 2deg;
+  opacity: 0.34;
+}
+.bridge__boat {
+  position: absolute;
+  left: 62%;
+  top: 42%;
+  width: 21%;
+}
+.bridge__note {
+  position: absolute;
+  left: 0;
+  top: 34%;
+  width: 36%;
+  font-size: 19px;
+  line-height: 1.18;
+  color: var(--accent-text);
+}
+/* It is drawn from its far end to its near one as it comes into view. */
+.fx-ready .bridge[data-reveal] .bridge__art {
+  clip-path: inset(-4% -30% 100% -30%);
+  transition: clip-path 1700ms cubic-bezier(0.4, 0.1, 0.3, 1) 150ms;
+}
+.fx-ready .bridge[data-reveal].is-in .bridge__art {
+  clip-path: inset(-4% -30% -4% -30%);
+}
+@media (min-width: 1024px) {
+  .bridge {
+    position: absolute;
+    right: 1%;
+    bottom: -26px;
+    width: clamp(290px, 30vw, 440px);
+    margin: 0;
+  }
+  .bridge__art {
+    width: 100%;
+  }
+  .bridge__note {
+    left: 2%;
+    top: 59%;
+    width: 44%;
+    font-size: clamp(21px, 1.85vw, 28px);
+    rotate: -3deg;
+  }
+}
+
+/* ------------------------------------------------------------------ Rows to swipe (phones) */
+/* Where a column would run to many screens on a phone, its cards sit in a row instead: one comes to rest at the left
+   edge, the next shows beside it, and both edges fade out. This block comes after the layouts it replaces. */
+.coast-swipe__foot {
+  display: none;
+}
+@media (max-width: 639px) {
+  .coast-swipe {
+    display: flex;
+    align-items: stretch;
+    gap: 14px;
+    margin-inline: calc(-1 * var(--gutter));
+    padding: 6px var(--gutter) 40px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scroll-padding-inline: var(--gutter);
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--gutter), #000 calc(100% - 60px), transparent);
+    mask-image: linear-gradient(to right, transparent, #000 var(--gutter), #000 calc(100% - 60px), transparent);
+  }
+  .coast-swipe::-webkit-scrollbar {
+    display: none;
+  }
+  .coast-swipe > * {
+    flex: 0 0 88%;
+    min-width: 0;
+    scroll-snap-align: start;
+  }
+  /* A card is already there when it is swiped to: no waiting on a stagger meant for a grid. */
+  .fx-ready .coast-swipe [data-reveal] {
+    transition-delay: 0ms;
+  }
+  /* The two desks carry a drawing above their top edge, which needs room inside the row. */
+  .coast-swipe.coast-versus {
+    padding-top: 84px;
+  }
+  /* A step is its words and then its picture, from the top of the card down, and the whole of it fits the screen
+     between the header and the sea at the foot: the words are set a little smaller, and the picture shows through a
+     window of a fixed height, dying away at its lower edge where there is more of it than fits. */
+  .coast-swipe > [data-station] {
+    align-content: start;
+    padding-block: 0;
+    row-gap: 18px;
+  }
+  .coast-swipe > [data-station] .type-lead {
+    margin-top: 12px;
+    font-size: 17px;
+    line-height: 1.5;
+  }
+  .coast-swipe .coast-step__pic {
+    height: clamp(230px, calc(100svh - 534px), 380px);
+    margin-inline: -10px;
+    padding: 4px 10px 0;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(#000 calc(100% - 48px), transparent);
+    mask-image: linear-gradient(#000 calc(100% - 48px), transparent);
+  }
+  .coast-swipe .coast-tile__view {
+    min-width: 0;
+  }
+  .coast-swipe__foot {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: -14px;
+    color: var(--accent-text);
+  }
+  .coast-swipe__line {
+    flex: 0 0 96px;
+    height: 2px;
+    border-radius: 2px;
+    background:
+      linear-gradient(currentColor, currentColor) no-repeat 0 0 / calc(var(--crossed, 0.2) * 100%) 100%,
+      var(--line-control);
+  }
+  .coast-swipe__hint {
+    font-size: 16px;
+    transition: opacity 500ms ease;
+  }
+  .coast-swipe__foot[data-moved="true"] .coast-swipe__hint {
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .ink,
+  .ink .ink__paint,
+  .ink:hover .ink__paint,
+  .ink:focus-visible .ink__paint {
+    transition: none;
+  }
+  .fx-ready .bridge[data-reveal] .bridge__art {
+    clip-path: none;
+    transition: none;
+  }
   .art-lamp,
   .art-shine,
   .art-glint,
   .art-shimmer,
+  .art-sway-x,
+  .art-sway-y,
   .art-gull,
   .art-gull .up,
   .art-gull .down,
@@ -378,6 +1480,12 @@
   }
   .art-gull .down {
     opacity: 0;
+  }
+  .art-sway-x {
+    transform: translateX(calc(var(--rx) * var(--at-x)));
+  }
+  .art-sway-y {
+    transform: translateY(calc(var(--ry) * var(--sway-y, 1) * var(--at-y)));
   }
   .art-draw,
   .desk-stroke {
@@ -398,4 +1506,35 @@
   [data-drift] {
     transform: none;
   }
+  .coast-write,
+  .coast-swap__line,
+  .coast-note,
+  .coast-caret,
+  .thought__ring,
+  .thought__cloud,
+  .thought__cloud p span,
+  .voyage-bob {
+    animation: none;
+  }
+  .fx-ready [data-reveal] .coast-seq {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .fx-ready [data-reveal] .coast-strike {
+    background-size: 100% 1.5px;
+    transition: none;
+  }
+  .coast-paper > header.coast-header,
+  .coast-header > div,
+  .coast-tab::before,
+  .coast-mini,
+  .coast-deck__row {
+    transition: none;
+  }
+  .coast-tile:hover .coast-mini,
+  .coast-tile:hover .coast-deck__row {
+    transform: none;
+  }
 }
+

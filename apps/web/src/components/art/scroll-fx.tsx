@@ -27,8 +27,23 @@ export function ScrollFx({ root }: { root: string }) {
       { rootMargin: "0px 0px -8% 0px", threshold: 0.05 },
     );
     for (const el of reveals) if (!el.classList.contains("is-in")) io.observe(el);
+    // Anything drawn into the page later is watched too, so a part that is rendered again never waits unseen.
+    const grown = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (!(node instanceof HTMLElement)) continue;
+          if (node.matches("[data-reveal]") && !node.classList.contains("is-in")) io.observe(node);
+          for (const el of node.querySelectorAll<HTMLElement>("[data-reveal]:not(.is-in)")) io.observe(el);
+        }
+      }
+    });
+    grown.observe(host, { childList: true, subtree: true });
+    const unwatch = () => {
+      io.disconnect();
+      grown.disconnect();
+    };
 
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return () => io.disconnect();
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return unwatch;
 
     const drifts = Array.from(host.querySelectorAll<HTMLElement>("[data-drift]"));
     let frame = 0;
@@ -50,7 +65,7 @@ export function ScrollFx({ root }: { root: string }) {
     window.addEventListener("scroll", queue, { passive: true });
     window.addEventListener("resize", queue);
     return () => {
-      io.disconnect();
+      unwatch();
       window.removeEventListener("scroll", queue);
       window.removeEventListener("resize", queue);
       if (frame) cancelAnimationFrame(frame);
