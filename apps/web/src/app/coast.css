@@ -344,13 +344,14 @@
   opacity: 0;
   visibility: hidden;
 }
-/* The links to the parts of the page: set in the heading face. Under the pointer a pale wash is brushed in behind the
-   words (the painted buttons, below); the link for the part being read is set in the full text colour. */
+/* The links to the parts of the page: set in the heading face. Under the pointer a passage of etched water is drawn in behind the
+   words (the inked buttons, below); the link for the part being read is set in the full text colour. */
 .coast-nav {
   gap: 6px;
 }
 .coast-nav__link {
-  padding: 12px 18px 13px;
+  --ink-pad: 18px;
+  padding-block: 12px 13px;
   font-size: 18.5px;
   color: var(--text-2);
 }
@@ -1175,17 +1176,21 @@
   }
 }
 
-/* ------------------------------------------------------------------ Painted buttons */
-/* A button here is one stroke of watercolour with the words set on it (components/coast/ink.tsx). The stroke is a
-   picture of paint, not a shape: its edge wavers, pigment gathers along it, the colour inside is uneven, and at the
-   right the brush runs dry and leaves streaks and a few drops (public/art/paint-*.webp, made by
-   scripts/art/make-plates.py). `ink--full` is painted in full colour, for the one main action, and is the only
-   stroke that shows without being asked. `ink--line` and `ink--quiet` are bare words; under the pointer a thin wash
-   is brushed in behind them from the left. The paint begins where the button's box begins, so a button lines up
-   with the text above it, and its dry end runs out past the box on the right. */
+/* ------------------------------------------------------------------ Inked buttons */
+/* A button here is a piece of etched sea with the words set on it (components/coast/ink.tsx). The ink is not drawn
+   by this page: it is cut from the water of a drypoint by D. Y. Cameron (public/art/sea-*.webp, made by
+   scripts/art/make-plates.py; see public/art/CREDITS.md), so it is in the same hand as the drawings round it.
+   `ink--full`, for the one main action, is the darkest water in the plate's corner: a calm block the size of the
+   button, straight along its left side and its foot where the plate itself ends, its lines thinning out above and
+   in a short tail to the right. It is the only ink that shows without being asked. `ink--line` (button-sized) and
+   `ink--quiet` (link-sized) are bare words; under the pointer a passage of open water, lines with paper between
+   them, is drawn in behind the words from the left. The block begins where the button's box begins, so a button
+   lines up with the text above it, and its tail is shorter than the space to the next button, so two inks never
+   run together. */
 .ink {
   position: relative;
   isolation: isolate;
+  padding-inline: var(--ink-pad, 34px);
   font-family: var(--font-display);
   line-height: 1;
   letter-spacing: 0.012em;
@@ -1193,26 +1198,26 @@
   -webkit-tap-highlight-color: transparent;
   transition: scale 200ms ease;
 }
+.ink--sm {
+  --ink-pad: 20px;
+}
 .ink:active {
   scale: 0.985;
 }
-/* The stroke's box: wider and taller than the button, as the picture has bare paper round the paint. */
+/* The block's box, by the measures of the cut: the words' ground is 600 x 150 of the scan, set to the button's
+   width and to about three quarters of its height; the cut holds a hair of paper before the plate's edge, 114 more
+   to the right (the tail) and 65 more above (the thinning lines). */
 .ink__paint {
   position: absolute;
-  left: -2.7%;
-  top: -31%;
+  left: -1%;
+  top: -21.7%;
   z-index: -1;
-  width: 124%;
-  height: 162%;
+  width: 120%;
+  height: 113.2%;
   background: var(--accent);
-  -webkit-mask: var(--stroke, url("/art/paint-a.webp")) center / 100% 100% no-repeat;
-  mask: var(--stroke, url("/art/paint-a.webp")) center / 100% 100% no-repeat;
+  -webkit-mask: url("/art/sea-ink.webp") center / 100% 100% no-repeat;
+  mask: url("/art/sea-ink.webp") center / 100% 100% no-repeat;
   transition: background-color 260ms ease;
-}
-/* A small button gets a lower stroke, so that it sits inside the header's strip. */
-.ink--sm .ink__paint {
-  top: -23%;
-  height: 146%;
 }
 /* Full colour; a little deeper under the pointer. */
 .ink--full:hover .ink__paint,
@@ -1223,11 +1228,17 @@
 .dark .ink--full:focus-visible .ink__paint {
   background-color: color-mix(in srgb, var(--accent) 80%, #fff);
 }
-/* Bare words. The wash is thin, pale inside and darker where the colour pooled along its edge. It waits unseen, is
-   brushed on from the left when the pointer comes, and dries away when it leaves. */
+/* Bare words. The water waits unseen, is drawn in from the left when the pointer comes, and goes when it leaves.
+   It starts a little before the words and ends a little after them, and stands as tall as the letters. */
 .ink--line .ink__paint,
 .ink--quiet .ink__paint {
-  --stroke: url("/art/paint-c.webp");
+  left: max(-6px, calc(var(--ink-pad, 34px) - 12px));
+  right: calc(var(--ink-pad, 34px) - 18px);
+  top: 18%;
+  width: auto;
+  height: 68%;
+  -webkit-mask-image: url("/art/sea-water.webp");
+  mask-image: url("/art/sea-water.webp");
   opacity: 0;
   clip-path: inset(-10% 100% -10% -4%);
   transition:
@@ -1238,25 +1249,17 @@
 .ink--line:focus-visible .ink__paint,
 .ink--quiet:hover .ink__paint,
 .ink--quiet:focus-visible .ink__paint {
-  opacity: 0.62;
+  opacity: 0.55;
   clip-path: inset(-10% -4% -10% -4%);
   transition:
     clip-path 620ms cubic-bezier(0.3, 0.7, 0.2, 1),
     opacity 120ms ease;
 }
-.ink--quiet .ink__paint {
-  top: -18%;
-  height: 136%;
-}
 /* On a narrow screen the second button has no room at its sides: its words start where the box does, so that they
    sit beside the main button, or, on a narrower screen still, under it on the same edge as the rest of the text. */
 @media (max-width: 639px) {
   .ink--line {
-    padding-inline: 0;
-  }
-  .ink--line .ink__paint {
-    left: -13%;
-    width: 136%;
+    --ink-pad: 0px;
   }
 }
 

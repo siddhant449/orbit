@@ -13,10 +13,11 @@ The files are not the scans themselves. `apps/web/scripts/art/make-plates.py` tu
 | `basin.webp`, `basin-2x.webp`, `basin-lights.webp`, `basin-lights-2x.webp` | Henri Charles Guérard, *The Basin at Dieppe*, 1883/89, etching and aquatint. The `basin-lights` files hold only the lamps and their reflections; the pencilled signature under the plate is removed. | https://www.artic.edu/artworks/181346 |
 | `spot-lugger`, `spot-rowers` (each `.webp` and `-2x.webp`) | Details of Maxime Lalanne, *View of Bordeaux*, 1866, etching | https://www.artic.edu/artworks/77652 |
 | `spot-lantern`, `spot-villa` (each `.webp` and `-2x.webp`) | Details of Elizabeth Murray, *Genoa from the Croce di Malta*, 1841, watercolour and gouache over graphite. The sky wash is removed. | https://www.artic.edu/artworks/115209 |
+| `sea-ink.webp`, `sea-water.webp` | Two passages of sea from David Young Cameron, *Robin Hood's Bay*, 1907, etching and drypoint: the dark water in the plate's corner (mirrored) and open water above it. They are the ink of buttons and links. | https://www.artic.edu/artworks/72289 |
 
 The `spot-` files are small details cut from a drawing, with their edges faded and, where a neighbouring mark ran into the crop, that mark wiped.
 
-Drawn by this project, in code, and not from any source: the lamp light and its rays, the gulls, the stars and the underline in `apps/web/src/components/art/pier.tsx` and `apps/web/src/components/coast/welcome.tsx`; the thought cloud, the wooden bridge (`bridge-lines.ts`) and the wave line under the ship in `apps/web/src/components/coast/`; the Seamark mark in `apps/web/src/components/brand/wordmark.tsx`; and the watercolour strokes behind the buttons and under the bridge, `paint-a.webp` and `paint-c.webp`, which `apps/web/scripts/art/make-plates.py` paints from random numbers, with no picture as their source.
+Drawn by this project, in code, and not from any source: the lamp light and its rays, the gulls, the stars and the underline in `apps/web/src/components/art/pier.tsx` and `apps/web/src/components/coast/welcome.tsx`; the thought cloud, the wooden bridge (`bridge-lines.ts`) and the wave line under the ship in `apps/web/src/components/coast/`; the Seamark mark in `apps/web/src/components/brand/wordmark.tsx`; and the wash of watercolour for the water under the bridge, `paint-c.webp`, which `apps/web/scripts/art/make-plates.py` paints from random numbers, with no picture as its source.
 
 ## Typefaces
 
