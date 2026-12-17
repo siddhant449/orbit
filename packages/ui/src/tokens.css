@@ -1,14 +1,178 @@
 /*
- * Orbit design tokens (docs/design/orbit/system.md). Imported by apps after `@import "tailwindcss"`.
- * Dark is the app default: `:root` carries the dark values so a no-JS paint is dark; `.light` (set by next-themes on
- * <html>, or on a wrapper to force a theme locally) carries the light values. Hex is written upper case as in the doc;
- * Tailwind lowercases it in the served CSS.
+ * Orbit design tokens. Imported by apps after `@import "tailwindcss"`.
+ * Two papers, one ink: day is ultramarine on warm paper, night is lavender on violet-black. `:root` carries the night
+ * values so a no-JS paint is dark; `.light` (set by next-themes on <html>, or on a wrapper to force a theme locally)
+ * carries the day values. Token names are unchanged from the earlier Orbit system, so components did not change.
  */
 @source "./";
 
-/* ---------------------------------------------------------------- Dark (system §2, [p30], [p01]) */
+/* ---------------------------------------------------------------- Night: lavender ink on violet-black (the default paint) */
 :root,
 .dark {
+  color-scheme: dark;
+
+  --ground: #0C0A14;
+  --ground-hero: #07060D;
+  --panel: #15121F;
+  --panel-hover: #1C1829;
+  --inverse: #EFEAFB;
+  --on-inverse: #0C0A14;
+  --inverse-hover: #CFC4FF;
+  --on-inverse-hover: #0C0A14;
+  --text: #EFEAFB;
+  --text-soft: #CFC9E0;
+  --text-2: #A39DB8;
+  --text-3: #8D87A4;
+  --icon: #8F89A6;
+  --faint: #5F5A72;
+
+  --line-faint: rgba(239, 234, 251, 0.05);
+  --line-soft: rgba(239, 234, 251, 0.06);
+  --line-row: rgba(239, 234, 251, 0.07);
+  --line: rgba(239, 234, 251, 0.08);
+  --line-2: rgba(239, 234, 251, 0.1);
+  --line-3: rgba(239, 234, 251, 0.12);
+  --line-4: rgba(239, 234, 251, 0.14);
+  --line-control: rgba(239, 234, 251, 0.36);
+  --line-strong: var(--line-control);
+  --line-hover: rgba(239, 234, 251, 0.2);
+  --line-input: rgba(239, 234, 251, 0.1);
+  --line-paper: #E4DCC7;
+  --panel-highlight: inset 0 1px 0 rgba(239, 234, 251, 0.055);
+  --panel-border: rgba(239, 234, 251, 0.08);
+  --panel-hover-fill: #1C1829;
+  --panel-hover-border: rgba(239, 234, 251, 0.2);
+  --segmented-fill: #15121F;
+  --aura-edge: #B3A2FF;
+
+  --accent: #B3A2FF;
+  --accent-hover: #C3B5FF;
+  --accent-text: #B9AAFF;
+  --accent-text-2: #C7BBFF;
+  --accent-tint: #DCD4FF;
+  --accent-wash: rgba(179, 162, 255, 0.12);
+  --accent-wash-line: rgba(179, 162, 255, 0.45);
+  --cobalt: #8E7BFF;
+  --on-accent: #120E22;
+  --selection-mark: rgba(179, 162, 255, 0.4);
+  --glow-accent: 0 10px 28px rgba(140, 120, 255, 0.28);
+
+  --danger: #FF7A6B;
+  --danger-fill: #C8321F;
+  --on-danger: #FFFFFF;
+  --toggle-off: #2B2738;
+
+  --ambient-glow:
+    radial-gradient(640px 360px at 58% 0%, rgba(140, 120, 255, 0.1), transparent 60%),
+    radial-gradient(700px 420px at 100% 100%, rgba(98, 70, 220, 0.16), transparent 60%);
+  --grain-opacity: 0.07;
+  --grain-blend: screen;
+
+  --shadow-card: none;
+  --shadow-composer: 0 30px 90px rgba(0, 0, 0, 0.5);
+  --shadow-draft: 0 24px 70px rgba(0, 0, 0, 0.5);
+  --shadow-hover: none;
+
+  /* Artwork: one ink for every plate and drawing, a wash under it, and the only warm colour, for light sources. */
+  --art-ink: #B3A2FF;
+  --art-ink-strength: 0.86;
+  --art-ray: var(--lamp);
+  --art-night: 1;
+  --art-wash: rgba(124, 98, 240, 0.2);
+  --lamp: #FFC46B;
+  --lamp-strength: 1;
+  --paper-grain: 0.5;
+  --paper-grain-blend: soft-light;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --dur-hover-color: 150ms;
+  --dur-hover: 400ms;
+  --dur-reveal: 900ms;
+  --dur-line: 1200ms;
+}
+
+/* ---------------------------------------------------------------- Day: ultramarine ink on warm paper */
+:root.light,
+.light {
+  color-scheme: light;
+
+  --ground: #EEE7D5;
+  --ground-hero: #10173A;
+  --panel: #FBF8F0;
+  --panel-hover: #F3EEDF;
+  --inverse: #141A3A;
+  --on-inverse: #F6F1E3;
+  --inverse-hover: #2B3FA0;
+  --on-inverse-hover: #F6F1E3;
+  --text: #141A3A;
+  --text-soft: #2F3760;
+  --text-2: #4A5178;
+  --text-3: #5F6688;
+  --icon: #7C82A3;
+  --faint: #8D92AE;
+
+  --line-faint: rgba(20, 26, 58, 0.05);
+  --line-soft: rgba(20, 26, 58, 0.06);
+  --line-row: rgba(20, 26, 58, 0.08);
+  --line: rgba(20, 26, 58, 0.1);
+  --line-2: rgba(20, 26, 58, 0.12);
+  --line-3: rgba(20, 26, 58, 0.14);
+  --line-4: rgba(20, 26, 58, 0.17);
+  --line-control: rgba(20, 26, 58, 0.46);
+  --line-strong: var(--line-control);
+  --line-hover: rgba(20, 26, 58, 0.24);
+  --line-input: #DDD5BF;
+  --line-paper: #E4DCC7;
+  --panel-highlight: inset 0 1px 0 rgba(20, 26, 58, 0.055);
+  --panel-border: rgba(20, 26, 58, 0.12);
+  --panel-hover-fill: #FFFDF7;
+  --panel-hover-border: rgba(20, 26, 58, 0.24);
+  --segmented-fill: #EEE7D5;
+  --aura-edge: #2B3FA0;
+
+  --accent: #2B3FA0;
+  --accent-hover: #3449B4;
+  --accent-text: #2B3FA0;
+  --accent-text-2: #3449B4;
+  --accent-tint: #C5CCEE;
+  --accent-wash: rgba(43, 63, 160, 0.1);
+  --accent-wash-line: rgba(43, 63, 160, 0.45);
+  --cobalt: #2B3FA0;
+  --on-accent: #FFFFFF;
+  --selection-mark: rgba(43, 63, 160, 0.28);
+  --glow-accent: 0 10px 28px rgba(43, 63, 160, 0.2);
+
+  --danger: #B3321F;
+  --danger-fill: #B3321F;
+  --on-danger: #FFFFFF;
+  --toggle-off: #D8D0BA;
+
+  --ambient-glow: none;
+  --grain-opacity: 0.06;
+  --grain-blend: multiply;
+
+  --shadow-card: 0 20px 60px rgba(20, 26, 58, 0.06);
+  --shadow-composer: 0 30px 90px rgba(20, 26, 58, 0.12);
+  --shadow-draft: 0 24px 70px rgba(20, 26, 58, 0.1);
+  --shadow-hover: 0 24px 60px rgba(20, 26, 58, 0.12);
+
+  --art-ink: #2B3FA0;
+  --art-ink-strength: 1;
+  --art-ray: var(--art-ink);
+  --art-night: 0;
+  --art-wash: rgba(43, 63, 160, 0.13);
+  --lamp: #E79A2E;
+  --lamp-strength: 0.75;
+  --paper-grain: 0.55;
+  --paper-grain-blend: multiply;
+}
+
+/*
+ * The earlier Orbit look, kept for the sign-in and sign-up screens only (the owner asked for them to stay as they are).
+ * `data-look="classic"` on a wrapper restores these values under either theme class; nothing else should use it.
+ */
+[data-look="classic"],
+[data-look="classic"] .dark {
   color-scheme: dark;
 
   /* 2.1 Surfaces and text */
@@ -90,9 +254,9 @@
   --dur-line: 1200ms;
 }
 
-/* ---------------------------------------------------------------- Light (system §2, [p30], [p17]) */
-:root.light,
-.light {
+.light [data-look="classic"],
+[data-look="classic"] .light,
+[data-look="classic"].light {
   color-scheme: light;
 
   --ground: #F5F4F0;
@@ -165,7 +329,8 @@
  */
 :root,
 .dark,
-.light {
+.light,
+[data-look="classic"] {
   --paper: var(--ground);
   --surface: var(--panel);
   --surface-sunk: var(--panel-hover);
@@ -247,8 +412,10 @@
   --color-accent-soft: var(--accent-soft);
   --color-focus: var(--focus);
 
-  /* Faces (system §4): Bricolage Grotesque display, Geist UI, system monospace for the data register only. */
-  --font-display: var(--font-display-face), var(--font-ui), system-ui, sans-serif;
+  /* Faces: IM Fell DW Pica display, La Belle Aurore for pen notes, Geist UI, system monospace for the data register only. */
+  --font-display: var(--font-serif-face), "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  /* Notes written beside things: the heading face's italic, which reads cleanly at small sizes. */
+  --font-hand: var(--font-display);
   --font-sans: var(--font-ui), system-ui, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
 
@@ -279,30 +446,105 @@
 }
 
 /*
- * Type scale (system §4.1). `font-variation-settings` and weights are written exactly as Orbit sets them. Display steps
- * carry a clamp so they fit 390 px.
+ * Type scale. Display steps are IM Fell DW Pica (one weight, roman and italic), a wide face, so the sizes are a step
+ * smaller than a condensed serif would take; they carry a clamp so they fit 390 px.
  */
 @utility type-display {
   font-family: var(--font-display);
-  font-variation-settings: "opsz" 96, "wdth" 88;
-  font-weight: 460;
-  font-size: clamp(56px, 8vw, 112px);
-  line-height: 0.9;
-  letter-spacing: -0.05em;
+  font-weight: 400;
+  font-size: clamp(42px, 6.2vw, 92px);
+  line-height: 1.02;
+  letter-spacing: -0.014em;
   text-wrap: balance;
 }
 
 @utility type-section {
   font-family: var(--font-display);
-  font-variation-settings: "opsz" 96, "wdth" 88;
-  font-weight: 460;
-  font-size: clamp(40px, 5.2vw, 72px);
-  line-height: 0.92;
-  letter-spacing: -0.045em;
+  font-weight: 400;
+  font-size: clamp(33px, 4.1vw, 58px);
+  line-height: 1.06;
+  letter-spacing: -0.012em;
   text-wrap: balance;
 }
 
 @utility type-greeting {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(33px, 4vw, 52px);
+  line-height: 1.08;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+
+@utility type-page-title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 37px;
+  line-height: 1.1;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+@utility type-panel-title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 26px;
+  line-height: 1.16;
+  letter-spacing: -0.006em;
+  text-wrap: balance;
+}
+
+@utility type-card-title {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 21px;
+  line-height: 1.2;
+  letter-spacing: 0;
+  text-wrap: balance;
+}
+
+/* A note in pen, written beside something: a label on a drawing, a remark in the margin. Short lines only. */
+@utility type-hand {
+  font-family: var(--font-hand);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 19px;
+  line-height: 1.25;
+  letter-spacing: 0;
+}
+
+@utility type-stat-xl {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 68px;
+  line-height: 0.9;
+  letter-spacing: -0.02em;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+@utility type-stat {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 42px;
+  line-height: 0.95;
+  letter-spacing: -0.016em;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+@utility type-wordmark {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 26px;
+  line-height: 1;
+  letter-spacing: 0;
+}
+
+/* Sign-in and sign-up keep the earlier display face and metrics (see `data-look="classic"` above). */
+[data-look="classic"] {
+  --font-display: var(--font-display-face), var(--font-ui), system-ui, sans-serif;
+}
+[data-look="classic"] .type-greeting {
   font-family: var(--font-display);
   font-variation-settings: "opsz" 72, "wdth" 90;
   font-weight: 460;
@@ -316,64 +558,14 @@
     letter-spacing: -0.04em;
   }
 }
-
-@utility type-page-title {
+[data-look="classic"] .type-section {
   font-family: var(--font-display);
-  font-variation-settings: "opsz" 72, "wdth" 90;
+  font-variation-settings: "opsz" 96, "wdth" 88;
   font-weight: 460;
-  font-size: 40px;
-  line-height: 1;
-  letter-spacing: -0.03em;
-  text-wrap: balance;
-}
-
-@utility type-panel-title {
-  font-family: var(--font-display);
-  font-variation-settings: "opsz" 48, "wdth" 90;
-  font-weight: 500;
-  font-size: 28px;
-  line-height: 1.08;
-  letter-spacing: -0.03em;
-  text-wrap: balance;
-}
-
-@utility type-card-title {
-  font-family: var(--font-display);
-  font-variation-settings: "opsz" 48, "wdth" 90;
-  font-weight: 500;
-  font-size: 22px;
-  line-height: 1.05;
-  letter-spacing: -0.03em;
-  text-wrap: balance;
-}
-
-@utility type-stat-xl {
-  font-family: var(--font-display);
-  font-variation-settings: "opsz" 96, "wdth" 85;
-  font-weight: 500;
-  font-size: 64px;
-  line-height: 0.85;
+  font-size: clamp(40px, 5.2vw, 72px);
+  line-height: 0.92;
   letter-spacing: -0.045em;
-  font-variant-numeric: tabular-nums;
-}
-
-@utility type-stat {
-  font-family: var(--font-display);
-  font-variation-settings: "opsz" 96, "wdth" 85;
-  font-weight: 500;
-  font-size: 40px;
-  line-height: 0.9;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
-}
-
-@utility type-wordmark {
-  font-family: var(--font-display);
-  font-variation-settings: "opsz" 32, "wdth" 90;
-  font-weight: 600;
-  font-size: 20px;
-  line-height: 1;
-  letter-spacing: -0.03em;
+  text-wrap: balance;
 }
 
 @utility type-lead {

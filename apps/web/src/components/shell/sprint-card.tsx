@@ -5,6 +5,7 @@ import { IntentLink as Link } from "@/components/shell/intent-link";
 import { Ring, cn } from "@brandloop/ui";
 import { dayLabel } from "@/lib/progress/days";
 import { findSprintFormat } from "@/lib/sprint/curriculum";
+import { useFeatures } from "./features-context";
 import { summarizeChallenge, type ChallengeView } from "@/lib/sprint/status";
 
 export type SprintState =
@@ -97,4 +98,24 @@ export function sprintStateOf(view: ChallengeView | null): SprintState {
   const today = s.days.find((d) => d.isToday);
   const title = findSprintFormat(today?.formatId)?.title ?? "Rest day";
   return { kind: "active", day: s.dayNumber ?? 1, title, posted: s.posted, planned: s.postDays };
+}
+
+/** The sidebar card, or nothing while the challenge is switched off (it then never asks /api/challenge either). */
+export function ConnectedSprintCard({ active, onNavigate }: { active?: boolean; onNavigate?: () => void }) {
+  if (!useFeatures().challenge) return null;
+  return <SprintCardWithState active={active} onNavigate={onNavigate} />;
+}
+
+function SprintCardWithState(props: { active?: boolean; onNavigate?: () => void }) {
+  return <SprintCard state={useSprintState()} {...props} />;
+}
+
+/** The mobile header pill, or nothing while the challenge is switched off. */
+export function ConnectedSprintPill() {
+  if (!useFeatures().challenge) return null;
+  return <SprintPillWithState />;
+}
+
+function SprintPillWithState() {
+  return <SprintPill state={useSprintState()} />;
 }

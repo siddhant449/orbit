@@ -1,3 +1,5 @@
+import { notFound } from "next/navigation";
+import { featureFlags } from "@/lib/features";
 import { PageBody, PageHeader } from "@/components/page";
 import { ProfileList } from "@/components/settings/profile-list";
 import { getAccount } from "@/lib/account";
@@ -5,6 +7,7 @@ import { getAccount } from "@/lib/account";
 export const metadata = { title: "Manage team" };
 
 export default async function TeamPage() {
+  if (!featureFlags().team) notFound();
   const account = await getAccount();
   return (
     <>

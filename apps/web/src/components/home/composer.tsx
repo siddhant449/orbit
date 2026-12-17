@@ -2,11 +2,9 @@
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { toast } from "sonner";
-import { ComposerShell, pillClass, cn } from "@brandloop/ui";
+import { ComposerShell, pillClass } from "@brandloop/ui";
 import { CloseIcon, MicIcon, PlusIcon, SendIcon } from "@brandloop/ui/icons";
 import type { Greeting as GreetingText } from "@/lib/greeting";
-import { Notifications } from "@/components/shell/notifications";
-import { TopBar } from "@/components/shell/top-bar";
 import { Greeting } from "./greeting";
 import { VoicePicker, type VoiceOption } from "./voice-picker";
 
@@ -88,7 +86,6 @@ export function Composer({
 
   return (
     <div className="relative flex min-h-full flex-col">
-      <TopBar crumb="Home" actions={<Notifications />} className="max-md:hidden" />
       <div className="flex flex-1 flex-col items-center justify-center gap-5 px-(--gutter) pb-6 pt-4 md:gap-6 md:pb-16 md:pt-6">
         <div className="w-full max-w-[760px]">
           <Greeting greeting={greeting} />

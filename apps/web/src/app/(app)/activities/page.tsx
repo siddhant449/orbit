@@ -1,3 +1,5 @@
+import { notFound } from "next/navigation";
+import { featureFlags } from "@/lib/features";
 import { getActiveChallenge, getTallies, getWeeklyGoal, listBadges, listTaskDones, listTasks } from "@brandloop/db";
 import { EmptyState, PageBody, PageHeader } from "@/components/page";
 import { ActivitiesView } from "@/components/activities/activities-view";
@@ -19,6 +21,7 @@ export const metadata = { title: "Activities" };
  * badges, the day strip and today's to-dos are all stored; getting started stays derived from onboarding data.
  */
 export default async function Page() {
+  if (!featureFlags().activities) notFound();
   const profile = (await getAccount()).currentProfile;
   if (!profile) {
     return (

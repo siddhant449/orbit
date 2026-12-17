@@ -1,6 +1,8 @@
 import { clerk } from "@clerk/testing/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { axeCheck, captureSet, expectNoHorizontalScroll } from "./helpers/shots";
+// The screen is switched off in lib/features.ts (challenge and activities); the whole spec is skipped until it is switched back on.
+test.describe.skip("switched off in lib/features.ts", () => {
 
 const email = process.env.E2E_CLERK_USER_EMAIL;
 
@@ -100,4 +102,5 @@ test("activities: stored goals, streak, badges, strip, checklist and to-dos", as
   await expectNoHorizontalScroll(page);
   await page.setViewportSize({ width: 1440, height: 900 });
   await captureSet(page, "progress-activities");
+});
 });

@@ -1,6 +1,8 @@
 import { clerk } from "@clerk/testing/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { axeCheck, expectNoHorizontalScroll } from "./helpers/shots";
+// The screen is switched off in lib/features.ts (activities); the whole spec is skipped until it is switched back on.
+test.describe.skip("switched off in lib/features.ts", () => {
 
 /**
  * Activities, stored: a goal preset, hand counts with +1 / -1, a to-do ticked into the day strip, and a post marked as
@@ -155,4 +157,5 @@ test("activities on a phone, in both themes, with the keyboard", async ({ page }
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expectNoHorizontalScroll(page);
+});
 });

@@ -42,7 +42,8 @@ async function sweep(page: Page, route: string, name: string) {
   }
 }
 
-test("analytics: real drafting numbers, no connect control", async ({ page }) => {
+// The analytics screen is switched off in lib/features.ts; this spec is skipped until it is switched back on.
+test.skip("analytics: real drafting numbers, no connect control", async ({ page }) => {
   await signIn(page);
   await page.goto("/analytics");
   await expect(page.getByRole("heading", { level: 1, name: "Analytics" })).toBeVisible();
@@ -118,14 +119,11 @@ test("engage: empty queue and inbox, tabs, draft a reply opens a prefilled chat"
 
 test("no page shows a control that only says not available yet", async ({ page }) => {
   await signIn(page);
-  for (const route of ["/settings/integrations", "/posts", "/posts?view=calendar", "/analytics", "/"]) {
+  for (const route of ["/posts", "/posts?view=calendar", "/"]) {
     await page.goto(route);
     await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
     for (const text of ["Coming soon", "Coming later", "Not available yet"]) {
       await expect(page.getByText(text, { exact: false }), `${route}: ${text}`).toHaveCount(0);
     }
   }
-  await page.goto("/settings/integrations");
-  await expect(page.getByRole("heading", { name: "AI assistants" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^(Connect|Set up)/ })).toHaveCount(0);
 });

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { Bricolage_Grotesque, Geist } from "next/font/google";
+import { BRAND } from "@/lib/brand";
+import { Geist, IM_Fell_DW_Pica } from "next/font/google";
 import { ClerkProvider } from "@clerk/nextjs";
 import { MotionProvider } from "@brandloop/ui/motion";
 import { ThemeProvider } from "next-themes";
@@ -7,12 +8,14 @@ import { Toaster } from "sonner";
 import { DEFAULT_THEME, THEME_STORAGE_KEY } from "@/components/theme/theme-choice";
 import "./globals.css";
 
-// One variable Bricolage file serves every display step: opsz 12-96, wdth 75-100, wght 200-800 (system §4). Both axes are used (font-variation-settings in globals, tokens and marketing css), so none can be dropped.
-const display = Bricolage_Grotesque({ subsets: ["latin"], axes: ["opsz", "wdth"], variable: "--font-display-face", display: "swap" });
+// Display face: IM Fell DW Pica, a revival of a seventeenth-century printing type that keeps the ink's rough edge, so
+// headings sit with the etchings and pencil drawings; roman and italic, one weight. Its italic also sets the few notes
+// written beside things. The sign-in screens load their own earlier face in app/(auth)/layout.tsx.
+const display = IM_Fell_DW_Pica({ subsets: ["latin"], weight: "400", style: ["normal", "italic"], variable: "--font-serif-face", display: "swap" });
 const ui = Geist({ subsets: ["latin"], variable: "--font-ui", display: "swap" });
 
 export const metadata: Metadata = {
-  title: { default: "Orbit", template: "%s · Orbit" },
+  title: { default: BRAND, template: `%s · ${BRAND}` },
   description: "Write LinkedIn posts that sound like you.",
 };
 

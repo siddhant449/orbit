@@ -16,17 +16,22 @@ function expectNoSamples(html: string) {
 }
 
 describe("HomeCards", () => {
-  it("with no strategy: sprint, activities and strategy empty states, honest copy only", () => {
+  it("with no strategy and the challenge and activities off: only the strategy card, no dead links", () => {
     const html = renderToStaticMarkup(<HomeCards strategy={null} latestChat={null} />);
-    expect(html).toContain("Today&#x27;s post");
+    expect(html).not.toContain("30-day challenge");
+    expect(html).not.toContain('href="/challenge"');
+    expect(html).not.toContain('href="/activities"');
+    expect(html).toContain("Build your strategy");
+    expect(html).toContain('href="/strategy"');
+    expectNoSamples(html);
+  });
+
+  it("with the challenge and activities on: their cards come back", () => {
+    const html = renderToStaticMarkup(<HomeCards strategy={null} latestChat={null} showChallenge showActivities />);
     expect(html).toContain("Start the 30-day challenge");
     expect(html).toContain("One proven format every weekday");
     expect(html).toContain('href="/challenge"');
     expect(html).toMatch(/<a href="\/activities"[^>]*>[\s\S]*Activities/);
-    expect(html).not.toContain("arrive with Activities");
-    expect(html).toContain("Build your strategy");
-    expect(html).toContain('href="/strategy"');
-    expectNoSamples(html);
   });
 
   it("with a strategy: the next slots from the plan and an Open link to /strategy", () => {

@@ -1,6 +1,8 @@
 import { clerk } from "@clerk/testing/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { axeCheck, expectNoHorizontalScroll } from "./helpers/shots";
+// The screen is switched off in lib/features.ts (challenge); the whole spec is skipped until it is switched back on.
+test.describe.skip("switched off in lib/features.ts", () => {
 
 /**
  * The stored 30-day challenge: Start today, the sidebar card, Continue opens the day's chat and the mock draft, Mark as
@@ -126,4 +128,5 @@ test("the challenge works on a phone and posting twice is safe", async ({ page }
   await expect(page.getByRole("alertdialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
+});
 });

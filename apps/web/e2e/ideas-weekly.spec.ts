@@ -82,15 +82,7 @@ test("make the week, hide and restore, save, draft, and the cron finds the batch
   await expect(cards).toHaveCount(5);
   await expect(hidden).toHaveCount(0);
 
-  // Save one: it shows in /saves.
-  const first = cards.first();
-  await first.locator("[data-save-trigger]").click();
-  await page.locator("[data-save-menu]").getByLabel("Save to All saves").check();
-  await expect(page.locator("[data-save-menu]").getByLabel("Save to All saves")).toBeChecked();
-  await page.keyboard.press("Escape");
-  await page.goto("/saves");
-  await expect(page.locator("[data-saved-item]")).toHaveCount(1, { timeout: 20_000 });
-  await expect(page.locator("[data-saved-item]").first()).toContainText(FIRST_TITLE);
+  // Saving is switched off in lib/features.ts (saves); the save step of this flow is skipped.
 
   // Draft one: a chat opens and writes the post; the card then says Drafted.
   await page.goto("/ideas");

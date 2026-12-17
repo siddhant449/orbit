@@ -1,13 +1,5 @@
-import "./marketing.css";
-
-// The public marketing pages (/welcome, /privacy, /terms; "/" rewrites to /welcome when signed out). They are always
-// ink and paper whatever the app theme is, so the wrapper pins the dark token set and the page chrome is scoped to `.mk`.
+// The public pages (/welcome, /privacy, /terms; "/" rewrites to /welcome when signed out). They follow the visitor's
+// theme and share the coast look in `app/coast.css`.
 export default function MarketingLayout({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="mk dark">
-      {/* Reveal-on-scroll only hides content once we know JS runs; without it every section paints in its final state. */}
-      <script dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('js')" }} />
-      {children}
-    </div>
-  );
+  return children;
 }

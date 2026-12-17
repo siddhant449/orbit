@@ -29,10 +29,21 @@ const themes = [
 ] as const;
 
 /**
- * Profile footer and menu (system §6.9): 32 px gradient avatar, the profile name and its workspace, a chevron; opens
- * profile switching, add profile, settings, theme and sign out.
+ * The profile menu: the avatar (with the profile's name and workspace beside it when there is room); opens profile
+ * switching, add profile, settings, theme and sign out.
  */
-export function ProfileMenu({ iconOnly = false, settingsActive = false }: { iconOnly?: boolean; settingsActive?: boolean }) {
+export function ProfileMenu({
+  iconOnly = false,
+  settingsActive = false,
+  side = "top",
+  align = "start",
+}: {
+  iconOnly?: boolean;
+  settingsActive?: boolean;
+  /** Where the menu opens: above its trigger in a footer, below it in the bar. */
+  side?: "top" | "bottom";
+  align?: "start" | "end";
+}) {
   const account = useAccount();
   const current = useCurrentProfile();
   const { signOut } = useClerk();
@@ -85,8 +96,8 @@ export function ProfileMenu({ iconOnly = false, settingsActive = false }: { icon
         </DropdownMenu.Trigger>
         <DropdownMenu.Portal>
           <DropdownMenu.Content
-            side="top"
-            align="start"
+            side={side}
+            align={align}
             sideOffset={8}
             data-lenis-prevent
             className={cn(menuContentClass, "w-64")}

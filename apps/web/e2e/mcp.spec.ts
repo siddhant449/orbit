@@ -1,6 +1,8 @@
 import { clerk } from "@clerk/testing/playwright";
 import { expect, test, type APIResponse, type Page } from "@playwright/test";
 import { axeCheck, expectNoHorizontalScroll } from "./helpers/shots";
+// The screen is switched off in lib/features.ts (the ChatGPT/Codex connector); the whole spec is skipped until it is switched back on.
+test.describe.skip("switched off in lib/features.ts", () => {
 
 /**
  * AI assistant connector: the settings screen (URL and copy, ChatGPT and Codex tabs, the "acts as" select, connected
@@ -146,4 +148,5 @@ test("a connector write with flagged text is refused", async ({ page }) => {
 
   const ok = await result(await rpc(page, "tools/call", { name: "create_draft", arguments: { title: `${title} fine`, text: "An honest draft from a connected assistant." } }, 8));
   expect(ok.result.isError).toBeFalsy();
+});
 });

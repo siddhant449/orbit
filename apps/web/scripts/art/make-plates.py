@@ -1,0 +1,272 @@
+#!/usr/bin/env python3
+"""
+Builds the ink plates in public/art from public-domain drawings and prints in the Art Institute of Chicago's
+open collection (see public/art/CREDITS.md). Each scan becomes a one-colour alpha mask: the paper turns clear and
+the artist's marks become "ink" that CSS paints in the theme's colour.
+
+Three kinds of file come out: whole plates (the pier light for the hero, the harbour at night for the footer),
+"spots", small details cut from the other drawings (a boat, a row of houses, two people talking) that the pages
+scatter beside their text, and one kind made here and not taken from any drawing: the strokes of watercolour that
+buttons are painted with.
+
+    python3 scripts/art/make-plates.py [cache-dir]
+
+Needs Pillow. Downloads each source once into the cache directory (default: .art-cache, git-ignored).
+"""
+import math, os, random, subprocess, sys, time
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.normpath(os.path.join(HERE, "..", "..", "public", "art"))
+CACHE = sys.argv[1] if len(sys.argv) > 1 else os.path.normpath(os.path.join(HERE, "..", "..", ".art-cache"))
+
+
+def source(image_id):
+    """The museum's 3000 px scan, as a greyscale image."""
+    path = os.path.join(CACHE, image_id + ".jpg")
+    if not os.path.exists(path) or os.path.getsize(path) < 100_000:
+        os.makedirs(CACHE, exist_ok=True)
+        url = f"https://www.artic.edu/iiif/2/{image_id}/full/3000,/0/default.jpg"
+        subprocess.run(["curl", "-s", "-m", "240", "-H", "AIC-User-Agent: plate-builder", "-o", path, url], check=True)
+        time.sleep(3)
+    return Image.open(path).convert("L")
+
+
+def paper(L, mode):
+    """The bare paper's brightness: followed locally for line work, one value for tonal work."""
+    if mode == "tone":
+        hist, acc = L.histogram(), 0
+        for v in range(255, -1, -1):
+            acc += hist[v]
+            if acc > sum(hist) * 0.03:
+                return Image.new("L", L.size, v)
+    w, h = L.size
+    small = L.resize((max(8, w // 12), max(8, h // 12)), Image.BILINEAR)
+    return small.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.GaussianBlur(6)).resize(L.size, Image.BICUBIC)
+
+
+def ink(L, mode="line", lo=14, hi=120, gamma=0.8):
+    """How much darker than the paper each point is, stretched between `lo` (clear) and `hi` (full ink)."""
+    d = ImageChops.subtract(paper(L, mode), L)
+    return d.point([int(255 * (max(0.0, min(1.0, (v - lo) / float(hi - lo))) ** gamma)) for v in range(256)])
+
+
+def erase(a, shapes, blur=12):
+    """Paint out collectors' stamps, captions and stains. shapes: ("e" ellipse | "r" rectangle, x0, y0, x1, y1)."""
+    keep = Image.new("L", a.size, 255)
+    dr = ImageDraw.Draw(keep)
+    for kind, x0, y0, x1, y1 in shapes:
+        (dr.ellipse if kind == "e" else dr.rectangle)([x0, y0, x1, y1], fill=0)
+    return ImageChops.multiply(a, keep.filter(ImageFilter.GaussianBlur(blur)))
+
+
+def fade(a, left=0.0, top=0.0, right=0.0, bottom=0.0):
+    """Let the drawing die away into the paper near an edge (fractions of its size), so no sheet edge ever shows."""
+    w, h = a.size
+
+    def ramp(i, n):
+        return 1.0 if n <= 0 else max(0.0, min(1.0, i / float(n))) ** 1.5
+
+    col = Image.new("L", (w, 1))
+    col.putdata([int(255 * ramp(x, left * w) * ramp(w - 1 - x, right * w)) for x in range(w)])
+    row = Image.new("L", (1, h))
+    row.putdata([int(255 * ramp(y, top * h) * ramp(h - 1 - y, bottom * h)) for y in range(h)])
+    return ImageChops.multiply(ImageChops.multiply(a, col.resize((w, h))), row.resize((w, h)))
+
+
+FULL = {}  # each drawing's finished mask at full size, for the spots to be cut from
+
+
+def keep(a, name):
+    """A drawing used only as a source of spots: nothing is written for it."""
+    FULL[name] = a
+
+
+def vignette(a, f, n=3.0):
+    """Let a cut-out die away on every side in a rounded shape, so a detail never shows a straight edge."""
+    g = 192
+    m = Image.new("L", (g, g))
+    px = []
+    for y in range(g):
+        v = abs((y + 0.5) / g * 2 - 1)
+        for x in range(g):
+            u = abs((x + 0.5) / g * 2 - 1)
+            t = max(0.0, min(1.0, (1 - (u**n + v**n) ** (1 / n)) / f))
+            px.append(int(255 * t * t * (3 - 2 * t)))
+    m.putdata(px)
+    return ImageChops.multiply(a, m.resize(a.size, Image.BICUBIC))
+
+
+def spot(name, plate, box, width, f=0.18, gamma=1.0, wipe=()):
+    """A small detail of `plate`. box: fractions of the drawing (x0, y0, x1, y1); wipe: shapes to clear, as fractions
+    of the cut-out; gamma below 1 darkens faint pencil so it still reads when printed small."""
+    a = FULL[plate]
+    w, h = a.size
+    c = a.crop((round(box[0] * w), round(box[1] * h), round(box[2] * w), round(box[3] * h)))
+    cw, ch = c.size
+    if wipe:
+        c = erase(c, [(k, x0 * cw, y0 * ch, x1 * cw, y1 * ch) for k, x0, y0, x1, y1 in wipe], max(4, cw // 40))
+    if gamma != 1.0:
+        c = c.point([int(255 * (v / 255.0) ** gamma) for v in range(256)])
+    save(vignette(c, f), "spot-" + name, (width, min(width * 2, cw)))
+
+
+def save(a, name, widths):
+    """Ten alpha levels, lossless: a quarter of the bytes, and no visible difference in pencil or etched line."""
+    FULL[name] = a
+    levels = [int(round(v / 255 * 9) * 255 / 9) for v in range(256)]
+    for suffix, w in zip(("", "-2x"), widths):
+        s = a.resize((w, round(a.size[1] * w / a.size[0])), Image.LANCZOS).point(levels)
+        im = Image.new("RGBA", s.size, (0, 0, 0, 0))
+        im.putalpha(s)
+        path = os.path.join(OUT, f"{name}{suffix}.webp")
+        im.save(path, lossless=True, method=6, quality=100)
+        print(f"{name}{suffix}.webp  {s.size[0]}x{s.size[1]}  {os.path.getsize(path) // 1024} KB")
+
+
+def grid(rng, size, cells):
+    """Smooth random field, 0..255: a small grid of random greys, enlarged."""
+    g = Image.new("L", (max(2, cells[0]), max(2, cells[1])))
+    g.putdata([rng.randrange(256) for _ in range(g.size[0] * g.size[1])])
+    return g.resize(size, Image.BICUBIC)
+
+
+def tooth(rng, size, stretch=(1, 1), blur=0.7):
+    """Paper tooth: fine speckle, optionally drawn out along one axis (for the streaks a dry brush leaves)."""
+    w, h = max(2, size[0] // stretch[0]), max(2, size[1] // stretch[1])
+    im = Image.new("L", (w, h))
+    im.putdata([rng.randrange(256) for _ in range(w * h)])
+    im = im.filter(ImageFilter.GaussianBlur(blur)).resize(size, Image.BICUBIC)
+    return ImageOps.autocontrast(im, cutoff=1)
+
+
+def stroke(name, seed, size=(560, 164), tone=0.8, rim=(0.26, 0.1), bow=0.05, body=0.64, dry_from=0.76, drops=5, ss=2):
+    """One stroke of a loaded brush on rough paper, as an alpha mask. It lands wet on the left and leaves a little
+    pool there; its edges waver and feather, and pigment gathers along them as it dries; the colour inside is uneven
+    and broken by the paper's tooth; on the right the brush runs dry and each hair leaves off at its own place, the
+    last of the paint catching only the high points of the paper. A few drops fall beyond the end."""
+    rng = random.Random(seed)
+    W, H = size[0] * ss, size[1] * ss
+    S = H / 2.0
+    lo = grid(rng, (W, H), (int(W / (0.9 * H)) + 2, 3)).load()
+    mid = grid(rng, (W, H), (int(W / (0.24 * H)) + 2, 5)).load()
+    fine = grid(rng, (W, H), (int(W / (0.06 * H)) + 2, 17)).load()
+    blot = grid(rng, (W, H), (int(W / (0.7 * H)) + 2, 3)).load()
+    blot2 = grid(rng, (W, H), (int(W / (0.22 * H)) + 2, 5)).load()
+    gran = tooth(rng, (W, H), blur=0.9).load()
+    streak = tooth(rng, (W, H), stretch=(9, 1), blur=0.8).load()
+    wave = grid(rng, (W, 1), (6, 1)).load()      # the stroke's line wandering up and down
+    girth = grid(rng, (W, 1), (7, 1)).load()     # its width swelling and thinning
+    hairs = grid(rng, (1, H), (1, max(4, H // (6 * ss)))).load()   # where each hair leaves the paper
+    phase = rng.uniform(0, math.pi)
+    u0, u1 = 0.022, 0.955
+    px = []
+    for y in range(H):
+        end = dry_from + (1 - dry_from) * (0.18 + 0.82 * (hairs[0, y] / 255.0) ** 0.9)
+        for x in range(W):
+            u = ((x + 0.5) / W - u0) / (u1 - u0)
+            if u <= 0 or u >= 1:
+                px.append(0)
+                continue
+            yc = S + S * (bow * math.sin(math.pi * u + phase) + 0.05 * (wave[x, 0] / 255.0 - 0.5) * 2)
+            hw = S * body * (1 + 0.09 * (girth[x, 0] / 255.0 - 0.5) * 2)
+            if u < 0.035:
+                hw *= math.sqrt(max(0.0, 1 - ((0.035 - u) / 0.035) ** 2))
+            if u > 0.72:
+                hw *= 1 - 0.2 * ((u - 0.72) / 0.28) ** 1.5
+            edge = S * (0.15 * (lo[x, y] / 255.0 - 0.5) + 0.1 * (mid[x, y] / 255.0 - 0.5) + 0.055 * (fine[x, y] / 255.0 - 0.5))
+            d = hw + edge - abs(y + 0.5 - yc)
+            if d <= 0:
+                px.append(0)
+                continue
+            a = min(1.0, d / (0.8 * ss))
+            keep = 1.0
+            if u > dry_from:
+                if u >= end:
+                    px.append(0)
+                    continue
+                p = (u - dry_from) / (end - dry_from)
+                keep = max(0.0, min(1.0, (streak[x, y] / 255.0 - (p * 0.9 - 0.14)) * 3.2))
+                keep *= min(1.0, (end - u) / 0.012)
+            # a little dryness along the upper and lower edges too, late in the stroke
+            if u > 0.5 and d < S * 0.16:
+                q = (u - 0.5) / 0.5 * (1 - d / (S * 0.16))
+                keep *= max(0.0, min(1.0, (streak[x, y] / 255.0 - (q * 0.7 - 0.2)) * 3.0))
+            t = tone + 0.11 * (blot[x, y] / 255.0 - 0.5) * 2 + 0.05 * (blot2[x, y] / 255.0 - 0.5) * 2
+            t += rim[0] * math.exp(-d / (1.5 * ss)) + rim[1] * math.exp(-d / (7.0 * ss))
+            if u < 0.13:
+                t += 0.09 * (1 - u / 0.13)
+            g = gran[x, y] / 255.0
+            t *= 1 - 0.15 * g * g
+            px.append(int(255 * a * keep * max(0.0, min(1.0, t))))
+    m = Image.new("L", (W, H))
+    m.putdata(px)
+    dr = ImageDraw.Draw(m)
+    for i in range(drops):
+        cx = W * rng.uniform(0.9, 0.992) if i else W * rng.uniform(0.3, 0.8)
+        cy = S + S * rng.uniform(-0.62, 0.62) if i else S + S * rng.choice((-1, 1)) * rng.uniform(0.82, 0.93)
+        r = ss * rng.choice((0.7, 0.9, 1.2, 1.6, 2.3))
+        dr.ellipse([cx - r * rng.uniform(1.0, 1.5), cy - r, cx + r * rng.uniform(1.0, 1.5), cy + r], fill=int(255 * rng.uniform(0.6, 0.95)))
+    m = m.resize(size, Image.LANCZOS)
+    im = Image.new("RGBA", size, (0, 0, 0, 0))
+    im.putalpha(m)
+    path = os.path.join(OUT, name + ".webp")
+    im.save(path, quality=90, alpha_quality=90, method=6, exact=False)
+    print(f"{name}.webp  {size[0]}x{size[1]}  {os.path.getsize(path) // 1024} KB")
+
+
+# Edward William Cooke, Dieppe, West Pier, 1854 (graphite). The lighthouse on its jetty.
+a = ink(source("e5b33247-de07-bd43-5953-0b64f9160012"))
+a = erase(a, [("r", 0, 2000, 1080, 2194), ("e", 2630, 1850, 2910, 2110)], 14).crop((84, 74, 2900, 2030))
+a = erase(a, [("e", 150, 0, 380, 160), ("e", 575, 40, 715, 155), ("e", 0, 630, 90, 760), ("e", 2610, 600, 2720, 710), ("e", 2130, 20, 2195, 85), ("e", 1360, 25, 1420, 80)])
+save(fade(a.crop((36, 30, 2790, 1950)), left=0.08, top=0.03, bottom=0.07), "pier", (1300, 2400))
+
+# Edward William Cooke, Dieppe, c. 1850 (graphite). The harbour town at low tide.
+a = ink(source("b39c8afa-b488-95d2-b958-b99adbbe5005"))
+a = erase(a, [("e", 2660, 1855, 2915, 2110), ("r", 80, 2025, 470, 2138)], 14).crop((74, 80, 2936, 2080))
+a = erase(a, [("e", 420, 0, 660, 170), ("e", 1320, 0, 1460, 90), ("e", 400, 1850, 680, 2000), ("e", 1500, 1880, 1720, 2000)])
+a = erase(a.crop((30, 30, 2820, 1960)), [("e", 1470, 0, 1870, 170), ("e", 2280, 550, 2375, 645), ("e", 2470, 210, 2570, 305), ("e", 260, 30, 360, 110)])
+keep(a, "harbour")
+
+# James McNeill Whistler, The Turret Ship, 1887 (etching). A fleet along the horizon.
+keep(ink(source("6fd6de33-dda3-dd0e-da4d-167124919f66"), lo=22, hi=110).crop((230, 230, 2800, 1150)), "fleet")
+
+# Francis Seymour Haden, Whistler's House, Old Chelsea, 1863 (etching). Houses and barges on the waterfront.
+keep(ink(source("aa9b05b7-bc1d-c6ac-437f-dab5f22685e3"), lo=16, hi=130).crop((250, 180, 2870, 1440)), "waterfront")
+
+# Maxime Lalanne, View of Bordeaux, 1866 (etching). The port and the spire.
+a = erase(ink(source("256d8979-5801-7fee-954e-b9f64e808934"), lo=18, hi=140, gamma=0.85), [("r", 2330, 1985, 2700, 2060)], 10)
+keep(a.crop((245, 345, 2660, 2040)), "port")
+
+# Elizabeth Murray, Genoa from the Croce di Malta, 1841 (watercolour). The Lanterna above the harbour.
+a = ink(source("ebb31959-a861-669b-1deb-f4c04dc7b1fb"), "tone", lo=52, hi=170, gamma=0.75).crop((60, 60, 2940, 2050))
+# The sky wash and its clouds come out; the Lanterna keeps the sky to itself.
+a = erase(a, [("r", -60, -60, 2940, 330)], 40)
+a = erase(a, [("e", 1030, 370, 1180, 540)], 14)
+a = erase(a, [("e", 205, 400, 275, 470)], 6)
+keep(a, "genoa")
+
+# Henri Charles Guérard, The Basin at Dieppe, 1883/89 (aquatint). The harbour at night, and its lights alone.
+L = source("1222c9b7-7114-2853-0b29-b942a2248d79").crop((40, 40, 2960, 1850))
+# The artist's pencilled signature in the lower left comes out: the footer's own words sit there.
+a = erase(ink(L, "tone", lo=30, hi=190, gamma=1.0), [("r", 120, 1670, 800, 1810)], 16)
+save(fade(a, left=0.06, top=0.2, right=0.08, bottom=0.04), "basin", (1300, 2000))
+lights = L.point([int(255 * max(0.0, min(1.0, (v - 150) / 70.0)) ** 1.2) for v in range(256)])
+save(fade(lights, left=0.06, top=0.3, right=0.07, bottom=0.07), "basin-lights", (1300, 2000))
+
+# The spots. Each is named for what it shows.
+spot("frigate", "fleet", (0.48, 0.34, 0.61, 0.92), 150)
+spot("yachts", "fleet", (0.15, 0.40, 0.38, 0.97), 280)
+spot("sails", "fleet", (0.67, 0.50, 0.87, 0.92), 260)
+spot("cloud", "fleet", (0.09, 0.0, 0.31, 0.17), 220, f=0.12)
+spot("quay", "harbour", (0.56, 0.35, 0.94, 0.76), 340, gamma=0.72)
+spot("lantern", "genoa", (0.42, 0.18, 0.64, 0.52), 260)
+spot("villa", "genoa", (0.12, 0.66, 0.44, 0.99), 320)
+spot("lugger", "port", (0.11, 0.63, 0.32, 0.85), 260, f=0.2, wipe=[("r", -0.1, -0.1, 0.44, 0.32), ("r", 0.6, -0.1, 1.1, 0.44), ("r", -0.1, -0.1, 1.1, 0.19), ("r", 0.4, -0.1, 0.78, 0.215)])
+spot("rowers", "port", (0.35, 0.72, 0.47, 0.81), 150, f=0.22)
+spot("talkers", "waterfront", (0.07, 0.64, 0.35, 0.93), 300, wipe=[("e", 0.3, -0.3, 1.2, 0.27), ("r", 0.62, -0.1, 1.1, 0.33)])
+
+# Not from a drawing: the strokes of watercolour that buttons and links are painted with. One full stroke, for the
+# main button, and one thin wash whose colour has run to its edges, for links under the pointer and for water.
+stroke("paint-a", 7, tone=0.82)
+stroke("paint-c", 58, tone=0.4, rim=(0.5, 0.2), body=0.62, drops=3)

@@ -50,7 +50,7 @@ async function startChat(page: Page, text: string): Promise<string> {
 const userNotes = (page: Page) => page.locator('[data-message="user"]');
 const liveReply = (page: Page) => page.locator('[data-message="assistant"][data-live]');
 
-test("starts on home, shows tool activity, keeps the history, manages the chat from the sidebar", async ({ page }) => {
+test("starts on home, shows tool activity, keeps the history, manages the chat from the history drawer", async ({ page }) => {
   await signIn(page);
   await page.goto("/");
   await page.getByLabel("Message", { exact: true }).fill("Search my knowledge for onboarding notes");
@@ -69,15 +69,26 @@ test("starts on home, shows tool activity, keeps the history, manages the chat f
   await expect(page).toHaveURL(CHAT_URL);
   const id = CHAT_URL.exec(page.url())![1]!;
   expect(created.has(id)).toBe(true);
-  const sidebar = page.getByRole("complementary", { name: "Sidebar" });
+  // Past conversations live in the History drawer (the bar's History button, or Ctrl+B); Esc closes it.
+  const history = page.getByRole("dialog", { name: "History" });
+  const openHistory = async () => {
+    await page.getByRole("banner").getByRole("button", { name: "History", exact: true }).click();
+    await expect(history).toBeVisible();
+  };
+  const closeHistory = async () => {
+    await page.keyboard.press("Escape");
+    await expect(history).toHaveCount(0);
+  };
   const link = `a[href="/chat/${id}"]`;
-  const row = sidebar.locator(link);
+  const row = history.locator(link);
   // This chat's own list item, found by its link: other chats in the shared test profile may carry the same title.
-  const item = sidebar.getByRole("listitem").filter({ has: page.locator(link) });
-  await expect(row).toBeVisible();
-  await expect(row).toHaveAttribute("aria-current", "page");
+  const item = history.getByRole("listitem").filter({ has: page.locator(link) });
   // The composer keeps focus through the address change.
   await expect(page.getByLabel("Message", { exact: true })).toBeFocused();
+  await openHistory();
+  await expect(row).toBeVisible();
+  await expect(row).toHaveAttribute("aria-current", "page");
+  await closeHistory();
   await expect(steps).toHaveAttribute("aria-expanded", "false");
   await steps.click();
   await expect(steps).toHaveAttribute("aria-expanded", "true");
@@ -97,6 +108,7 @@ test("starts on home, shows tool activity, keeps the history, manages the chat f
   await page.emulateMedia({ colorScheme: "light" });
 
   // Rename, pin, delete from the row menu.
+  await openHistory();
   const title = (await row.innerText()).trim();
   await item.getByRole("button", { name: `Chat options, ${title}` }).click();
   await page.getByRole("menuitem", { name: "Rename" }).click();
@@ -104,7 +116,10 @@ test("starts on home, shows tool activity, keeps the history, manages the chat f
   await page.getByLabel("Chat title").fill(`Onboarding notes ${stamp}`);
   await page.getByLabel("Chat title").press("Enter");
   await expect(row).toHaveText(`Onboarding notes ${stamp}`);
+  // The page behind the drawer took the new title too.
+  await closeHistory();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(`Onboarding notes ${stamp}`);
+  await openHistory();
 
   await item.getByRole("button", { name: `Chat options, Onboarding notes ${stamp}` }).click();
   await page.getByRole("menuitem", { name: "Pin" }).click();
@@ -158,7 +173,6 @@ test("renders markdown safely and streams live", async ({ page }) => {
     await expect(page.getByRole("heading", { name: "Three ways to open the post" }).first()).toBeVisible();
     await expect(page.locator(".md h3")).toHaveCount(2);
     await expect(page.locator(".md p.whitespace-pre-wrap")).toHaveCount(0);
-    await expect(page.getByRole("complementary", { name: "Sidebar" }).locator(`a[href="/chat/${id}"]`)).toBeVisible();
     await page.waitForTimeout(800);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: path.join(dir, "chat-complete-1440-day.png"), animations: "disabled" });

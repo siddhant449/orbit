@@ -7,7 +7,7 @@ import { Dialog } from "radix-ui";
 import { toast } from "sonner";
 import { UserRound } from "lucide-react";
 import { PencilIcon, SearchIcon } from "@brandloop/ui/icons";
-import { paletteValue } from "@/lib/nav";
+import { palettePages, paletteValue } from "@/lib/nav";
 import { useNav } from "./features-context";
 import { switchProfileAction } from "@/app/(app)/actions";
 import { useAccount } from "./account-context";
@@ -22,8 +22,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const router = useRouter();
   const account = useAccount();
   const [, startTransition] = useTransition();
-  const { primaryNav, sections } = useNav();
-  const pages = [...primaryNav.slice(1), ...sections.flatMap((s) => s.groups.flatMap((g) => g.items))];
+  const pages = palettePages(useNav());
 
   function go(href: string) {
     onOpenChange(false);

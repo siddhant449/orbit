@@ -5,23 +5,29 @@ import { weekStartOn } from "@/lib/ideas/week";
 import { summarizeChallenge } from "@/lib/sprint/status";
 import { toChallengeView } from "@/lib/challenge-api";
 import { buildDerivedRows } from "@/lib/whats-new";
+import { featureFlags, type FeatureId } from "@/lib/features";
 
 const fail = (status: number, error: string) => Response.json({ error }, { status });
 
 /** GET /api/notifications: the derived rows, the newest stored events and how many are unread. */
-export async function getNotificationsHandler(deps: { now?: () => Date } = {}): Promise<Response> {
+export async function getNotificationsHandler(deps: { now?: () => Date; flags?: Record<FeatureId, boolean> } = {}): Promise<Response> {
   const profile = (await getAccount())?.currentProfile;
   if (!profile) return fail(400, "Create a profile first.");
   const now = deps.now?.() ?? new Date();
+  const { challenge: challengeOn, saves: savesOn } = deps.flags ?? featureFlags();
   const week = weekStartOn(now, profile.timezone ?? "UTC");
   const [stored, waiting, checklist, challenge] = await Promise.all([
     listNotifications(profile.id, 20),
     // Ideas for this week that are still untouched: not hidden, not drafted.
     prisma.idea.count({ where: { profileId: profile.id, origin: "weekly", weekStartOn: new Date(`${week}T00:00:00Z`), hidden: false, drafted: false } }),
-    getChecklist(profile.id),
-    getActiveChallenge(profile.id, now),
+    getChecklist(profile.id, { challengeAvailable: challengeOn, savesAvailable: savesOn }),
+    challengeOn ? getActiveChallenge(profile.id, now) : null,
   ]);
   const running = challenge ? summarizeChallenge(toChallengeView(challenge)) : null;
+  // Challenge reminders stored before the challenge was switched off are neither listed nor counted.
+  const hidden = challengeOn ? [] : stored.items.filter((i) => i.kind === "CHALLENGE_ENDING");
+  const shown = stored.items.filter((i) => !hidden.includes(i));
+  const hiddenUnread = hidden.filter((i) => !i.readAt).length;
   const next = checklist?.find((i) => !i.done && !i.comingSoon) ?? null;
   const derived = buildDerivedRows({
     challenge: running?.dayNumber ? { day: running.dayNumber, posted: running.posted, total: running.postDays, href: "/challenge" } : null,
@@ -30,8 +36,8 @@ export async function getNotificationsHandler(deps: { now?: () => Date } = {}): 
   });
   return Response.json({
     derived,
-    items: stored.items.map((i) => ({ id: i.id, kind: i.kind, title: i.title, href: i.href, createdAt: i.createdAt.toISOString(), read: Boolean(i.readAt) })),
-    unread: stored.unread,
+    items: shown.map((i) => ({ id: i.id, kind: i.kind, title: i.title, href: i.href, createdAt: i.createdAt.toISOString(), read: Boolean(i.readAt) })),
+    unread: stored.unread - hiddenUnread,
   });
 }
 

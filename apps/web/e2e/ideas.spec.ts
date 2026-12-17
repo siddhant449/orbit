@@ -77,7 +77,8 @@ test("For you makes this week's ideas from the stored batch and links nothing to
   await page.request.post("/api/dev/cron", { data: { reset: true, run: false } });
 });
 
-test("the library screens show honest empty states", async ({ page }) => {
+// The saves screen is switched off in lib/features.ts; this spec is skipped until it is switched back on.
+test.skip("the library screens show honest empty states", async ({ page }) => {
   for (const [route, title] of [
     ["/saves", "All saves"],
   ] as const) {

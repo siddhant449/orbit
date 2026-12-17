@@ -8,6 +8,14 @@ vi.mock("@/components/settings/assistants-panel", () => ({
   AssistantsPanel: ({ serverUrl }: { serverUrl: string }) => <div data-testid="assistants">{serverUrl}</div>,
 }));
 
+const flags = { connector: true, linkedin: false };
+vi.mock("@/lib/features", () => ({ featureFlags: () => flags }));
+vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("NEXT_NOT_FOUND");
+  },
+}));
+
 const { default: IntegrationsPage } = await import("./page");
 
 const textNodes = (html: string) =>
@@ -38,5 +46,23 @@ describe("Integrations (only what works)", async () => {
   it("says Orbit, not Brandloop", () => {
     expect(html).not.toContain("Brandloop");
     expect(html).toContain("Orbit");
+  });
+});
+
+describe("Integrations when the connector is switched off", () => {
+  it("answers not-found with both the connector and linkedin off", async () => {
+    flags.connector = false;
+    flags.linkedin = false;
+    await expect(IntegrationsPage()).rejects.toThrow("NEXT_NOT_FOUND");
+  });
+
+  it("renders without the assistants section when only linkedin is on", async () => {
+    flags.connector = false;
+    flags.linkedin = true;
+    const html = renderToStaticMarkup(await IntegrationsPage());
+    expect(html).not.toContain("AI assistants");
+    expect(html).not.toContain("/api/mcp");
+    flags.connector = true;
+    flags.linkedin = false;
   });
 });

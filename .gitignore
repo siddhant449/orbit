@@ -32,3 +32,6 @@ packages/db/src/generated
 
 # User-supplied design source (large; reference only)
 Orbit.html
+
+# Museum scans downloaded by apps/web/scripts/art/make-plates.py (rebuilt on demand)
+.art-cache/

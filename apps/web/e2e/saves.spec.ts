@@ -1,6 +1,8 @@
 import { clerk } from "@clerk/testing/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { axeCheck, expectNoHorizontalScroll } from "./helpers/shots";
+// The screen is switched off in lib/features.ts (saves); the whole spec is skipped until it is switched back on.
+test.describe.skip("switched off in lib/features.ts", () => {
 
 /**
  * Saves and spaces: make the space "Hooks I like", save a template and a hook into it and a post to All saves only,
@@ -131,4 +133,5 @@ test("save a template, a hook and a post; a space holds two; reorder by keyboard
   await expect(page).toHaveURL(/\/saves$/);
   await expect(rows).toHaveCount(3, { timeout: 20_000 });
   await expect(page.locator("[data-spaces-nav]").getByRole("link", { name: "Hooks I like" })).toHaveCount(0);
+});
 });

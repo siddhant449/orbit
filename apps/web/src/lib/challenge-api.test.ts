@@ -13,9 +13,11 @@ const env = vi.hoisted(() => {
 vi.mock("@/lib/account", () => ({ getAccount: async () => env.account }));
 
 import { ensureAccount, listNotifications, prisma } from "@brandloop/db";
+import { featureFlags } from "./features";
 import { challengeEndingHook } from "./challenge-cron";
 import { deleteChallengeHandler, getChallengeHandler, openDayHandler, postChallengeHandler } from "./challenge-api";
 
+const ON = { ...featureFlags({}), challenge: true };
 const CLERK = "user_test_webchallenge";
 const NOW = new Date("2026-11-04T12:00:00Z");
 let mine: { userId: string; profileId: string };
@@ -80,13 +82,19 @@ describe("challenge routes", () => {
 describe("challenge reminder", () => {
   it("notifies once, three days before the last day, even if the daily run repeats", async () => {
     await postChallengeHandler(post({}), deps);
-    await challengeEndingHook({ now: new Date("2026-11-29T12:00:00Z") });
+    await challengeEndingHook({ now: new Date("2026-11-29T12:00:00Z"), flags: ON });
     expect((await listNotifications(mine.profileId)).items).toHaveLength(0);
-    await challengeEndingHook({ now: new Date("2026-11-30T12:00:00Z") });
-    await challengeEndingHook({ now: new Date("2026-11-30T18:00:00Z") });
+    await challengeEndingHook({ now: new Date("2026-11-30T12:00:00Z"), flags: ON });
+    await challengeEndingHook({ now: new Date("2026-11-30T18:00:00Z"), flags: ON });
     const { items } = await listNotifications(mine.profileId);
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ kind: "CHALLENGE_ENDING", title: "Your challenge ends in 3 days", href: "/challenge" });
     expect((await listNotifications(theirs.profileId)).items).toHaveLength(0);
+  });
+
+  it("does nothing while the challenge is switched off", async () => {
+    await postChallengeHandler(post({}), deps);
+    await challengeEndingHook({ now: new Date("2026-11-30T12:00:00Z"), flags: featureFlags({}) });
+    expect((await listNotifications(mine.profileId)).items).toHaveLength(0);
   });
 });

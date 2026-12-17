@@ -71,17 +71,7 @@ test("browse, save, use a template, see it on the draft card, rotate and swap", 
   await expect(page.locator("[data-template-skeleton]")).not.toBeEmpty();
   await page.keyboard.press("Escape");
 
-  // Save persists across a reload and shows under Saved.
-  await card.getByRole("button", { name: `Save ${pick.title}` }).click();
-  const post = page.waitForResponse((r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/saves");
-  await page.locator("[data-save-menu]").getByLabel("Save to All saves").check();
-  expect((await post).status()).toBe(201);
-  await page.keyboard.press("Escape");
-  await expect(card.getByRole("button", { name: `Saved ${pick.title}` })).toBeVisible();
-  await page.reload();
-  await page.getByRole("button", { name: "Saved", exact: true }).click();
-  await expect(page.locator(`[data-template-card="${pick.slug}"]`)).toBeVisible({ timeout: 15_000 });
-  await page.request.delete(`/api/templates/${pick.id}/save`);
+  // Saving a template goes through the save menu, which is switched off in lib/features.ts (saves); that step is skipped.
 
   // Use: a new chat with the template pinned; the draft card names it.
   await page.goto("/templates");
