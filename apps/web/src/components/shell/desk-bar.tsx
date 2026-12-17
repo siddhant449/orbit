@@ -1,6 +1,6 @@
 "use client";
 
-import { IntentLink as Link } from "@/components/shell/intent-link";
+import { Wordmark } from "@/components/brand/wordmark";
 import { History } from "lucide-react";
 import { SearchIcon } from "@brandloop/ui/icons";
 import { ThemeFlip } from "@/components/theme/theme-flip";
@@ -19,9 +19,7 @@ const pill =
 export function DeskBar({ pathname, onSearch, onHistory }: { pathname: string; onSearch: () => void; onHistory: () => void }) {
   return (
     <header className="relative z-20 hidden h-16 shrink-0 items-center gap-6 px-(--gutter) md:flex lg:gap-9">
-      <Link href="/" aria-label="Orbit home" className="type-wordmark rounded-pill text-text">
-        Orbit
-      </Link>
+      <Wordmark size={28} />
       <PlaceNav pathname={pathname} />
       <div className="ml-auto flex items-center gap-2">
         <ConnectedSprintPill />
