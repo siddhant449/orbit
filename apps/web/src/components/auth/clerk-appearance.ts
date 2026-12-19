@@ -3,8 +3,8 @@ import type { ComponentProps } from "react";
 
 type Appearance = NonNullable<ComponentProps<typeof SignIn>["appearance"]>;
 
-// Clerk's own rules set border-width 0 and draw edges with layered box-shadows at higher specificity, so the Orbit edge
-// is an inset shadow marked !important; focus keeps a visible accent ring on top of it.
+// Clerk's own rules set border-width 0 and draw edges with layered box-shadows at higher specificity, so our edge is
+// an inset shadow marked !important; focus keeps a visible accent ring on top of it.
 const edge = (color: string) => `inset 0 0 0 1px ${color} !important`;
 const focusRing = "inset 0 0 0 1px var(--accent-text), 0 0 0 3px color-mix(in srgb, var(--accent-text) 30%, transparent) !important";
 const pill = { borderRadius: "999px", height: "44px !important", fontSize: "14px", fontWeight: 500 } as const;
@@ -12,7 +12,8 @@ const pill = { borderRadius: "999px", height: "44px !important", fontSize: "14px
 /**
  * Sign-in / sign-up only, layered over the app-wide Clerk theme in app/layout.tsx (system §3): the form sits straight on
  * the left panel's ground, so Clerk's card, shadow and header go; our page heading replaces Clerk's. Inputs carry the
- * 3:1 control line (A17); every button is a pill.
+ * 3:1 control line (A17); every button is a pill. The one main button is the theme's ink with its words in the
+ * heading face, as the buttons of the home page are.
  */
 export const authAppearance: Appearance = {
   elements: {
@@ -55,10 +56,17 @@ export const authAppearance: Appearance = {
     },
     formButtonPrimary: {
       ...pill,
-      background: "var(--accent)",
-      color: "#FFFFFF",
+      // Clerk's button sets a variable of its own that is also called --accent (its primary colour), so the theme's
+      // ink reaches it under another name, given by the screen (auth-screen.tsx).
+      backgroundColor: "var(--auth-ink) !important",
+      backgroundImage: "none !important",
+      color: "var(--on-accent) !important",
+      fontFamily: "var(--font-display)",
+      fontSize: "17.5px",
+      fontWeight: 400,
+      letterSpacing: "0.012em",
       boxShadow: "none !important",
-      "&:hover": { background: "var(--accent-hover)", boxShadow: "0 10px 28px rgba(79,95,245,0.28) !important" },
+      "&:hover": { backgroundColor: "var(--auth-ink-hover) !important" },
       "&:focus-visible": { boxShadow: "0 0 0 2px var(--ground), 0 0 0 4px var(--accent-text) !important" },
     },
     buttonArrowIcon: { display: "none" },

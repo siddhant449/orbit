@@ -11,9 +11,10 @@ The files are not the scans themselves. `apps/web/scripts/art/make-plates.py` tu
 | `spot-frigate`, `spot-yachts`, `spot-sails`, `spot-cloud` (each `.webp` and `-2x.webp`) | Details of James McNeill Whistler, *The Turret Ship*, 1887, etching and drypoint | https://www.artic.edu/artworks/14350 |
 | `spot-talkers.webp`, `spot-talkers-2x.webp` | Detail of Francis Seymour Haden, *Whistler's House, Old Chelsea*, 1863, etching with drypoint | https://www.artic.edu/artworks/28544 |
 | `basin.webp`, `basin-2x.webp`, `basin-lights.webp`, `basin-lights-2x.webp` | Henri Charles Guérard, *The Basin at Dieppe*, 1883/89, etching and aquatint. The `basin-lights` files hold only the lamps and their reflections; the pencilled signature under the plate is removed. | https://www.artic.edu/artworks/181346 |
+| `auth-ship.webp` | The three-masted ship from Henri Charles Guérard, *The Basin at Dieppe*, 1883/89, etching and aquatint: the sky's tone taken out, the hull cut from the quay behind it. Printed in dots on the sign-in and sign-up screens. | https://www.artic.edu/artworks/181346 |
 | `spot-lugger`, `spot-rowers` (each `.webp` and `-2x.webp`) | Details of Maxime Lalanne, *View of Bordeaux*, 1866, etching | https://www.artic.edu/artworks/77652 |
 | `spot-lantern`, `spot-villa` (each `.webp` and `-2x.webp`) | Details of Elizabeth Murray, *Genoa from the Croce di Malta*, 1841, watercolour and gouache over graphite. The sky wash is removed. | https://www.artic.edu/artworks/115209 |
-| `sea-ink.webp`, `sea-water.webp` | Two passages of sea from David Young Cameron, *Robin Hood's Bay*, 1907, etching and drypoint: the dark water in the plate's corner (mirrored) and open water above it. They are the ink of buttons and links. | https://www.artic.edu/artworks/72289 |
+| `sea-water.webp` | A passage of open water from David Young Cameron, *Robin Hood's Bay*, 1907, etching and drypoint. It is the ink of buttons and links. | https://www.artic.edu/artworks/72289 |
 
 The `spot-` files are small details cut from a drawing, with their edges faded and, where a neighbouring mark ran into the crop, that mark wiped.
 
