@@ -15,9 +15,9 @@ const LINKS = [
 /**
  * The home page's header. It stays at the top of the window: clear over the hero's drawing, then on a strip of paper
  * once the page has moved. The link for the part of the page being read is set darker than the rest, and the whole bar steps
- * out of the way while the night footer fills the screen.
+ * out of the way while the night footer fills the screen. Its one button is Sign in; the way to start is in the page.
  */
-export function SiteHeader({ signIn, signUp }: { signIn: string; signUp: string }) {
+export function SiteHeader({ signIn }: { signIn: string }) {
   const [moved, setMoved] = useState(false);
   const [away, setAway] = useState(false);
   const [here, setHere] = useState<string | null>(null);
@@ -65,11 +65,8 @@ export function SiteHeader({ signIn, signUp }: { signIn: string; signUp: string 
         </nav>
         <div className="flex items-center gap-1 sm:gap-2.5">
           <ThemeFlip />
-          <InkLink href={signIn} look="quiet" size="sm">
+          <InkLink href={signIn} look="flood" size="sm">
             Sign in
-          </InkLink>
-          <InkLink href={signUp} size="sm" className="coast-header__start ml-1.5 hidden sm:inline-flex">
-            Start writing
           </InkLink>
         </div>
       </div>

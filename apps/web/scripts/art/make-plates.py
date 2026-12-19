@@ -6,9 +6,9 @@ the artist's marks become "ink" that CSS paints in the theme's colour.
 
 Four kinds of file come out: whole plates (the pier light for the hero, the harbour at night for the footer);
 "spots", small details cut from the other drawings (a boat, a row of houses, two people talking) that the pages
-scatter beside their text; the ink of buttons and links, a passage of sea cut from an etching; the sign-in
-page's ship, a tone map that the page prints in dots; and one made here and not taken from any drawing, a wash of
-watercolour for the water under the bridge.
+scatter beside their text; the sign-in page's ship, a tone map that the page prints in dots; and one made here
+and not taken from any drawing, a wash of watercolour for the water under the bridge. (The oval round a button's
+words is not a file: make-oval.py, beside this script, draws it.)
 
     python3 scripts/art/make-plates.py [cache-dir]
 
@@ -129,42 +129,6 @@ def ramp(v, a, b):
     """0 at `a`, 1 at `b`, straight between."""
     t = (v - a) / float(b - a)
     return 0.0 if t < 0 else 1.0 if t > 1 else t
-
-
-def passage(name, image_id, box, width, flip=False, paper_v=206, black=44, lo=0.44, hi=0.76, crisp=0.1, thin=0.8,
-            fill=0.0, body=None, left=0.0, right=0.0, top=0.0, bottom=0.0, feather=24, trim=False):
-    """A passage of an etching as it stands, for ink that words are set on: `box` of the scan, with the film of tone
-    the printer left on the plate cleared away and the hatching kept. It must end somewhere, and a soft fade would
-    look like a photograph of ink: so towards each side named (`left`, `right`, `top`, `bottom`: the fraction of
-    the cut given to it) the threshold rises, and the lines thin, break and stop, as they do at the edge of the
-    etcher's own shading. A side left at 0 ends hard; that is for the plate's own edge. `body` = (x, y, w, h) in
-    pixels of the cut is where words will sit: there the small breaks between lines close up by `fill`."""
-    L = source(image_id).crop(box)
-    if flip:
-        L = ImageOps.mirror(L)
-    W, H = L.size
-    src, a = L.load(), Image.new("L", (W, H), 0)
-    dst = a.load()
-    for y in range(H):
-        by = max(ramp(H * top - y, 0, H * top) if top else 0.0, ramp(y - H * (1 - bottom), 0, H * bottom) if bottom else 0.0)
-        for x in range(W):
-            b = max(by, ramp(W * left - x, 0, W * left) if left else 0.0, ramp(x - W * (1 - right), 0, W * right) if right else 0.0)
-            core = 0.0
-            if body:
-                bx, by0, bw, bh = body
-                core = min(ramp(x - bx, 0, feather), ramp(bx + bw - x, 0, feather * 2), ramp(y - by0, 0, feather), ramp(by0 + bh - y, 0, 8))
-            d = (paper_v - src[x, y]) / float(paper_v - black)
-            # Where the lines are thinning each keeps a hard edge, so it stops as a line and not as a mist.
-            t = (d + fill * core - lo - thin * b ** 1.25) / ((hi - lo) * (1 - b) + crisp * b)
-            dst[x, y] = 0 if t <= 0 else 255 if t >= 1 else int(255 * t)
-    if trim:
-        a = a.crop(a.point([255 if v > 40 else 0 for v in range(256)]).getbbox())
-    a = a.resize((width, round(a.size[1] * width / a.size[0])), Image.LANCZOS)
-    im = Image.new("RGBA", a.size, (0, 0, 0, 0))
-    im.putalpha(a)
-    path = os.path.join(OUT, f"{name}.webp")
-    im.save(path, quality=90, alpha_quality=92, method=6, exact=False)
-    print(f"{name}.webp  {a.size[0]}x{a.size[1]}  {os.path.getsize(path) // 1024} KB")
 
 
 def smooth_outline(pts, n=24):
@@ -392,12 +356,6 @@ spot("talkers", "waterfront", (0.07, 0.64, 0.35, 0.93), 300, wipe=[("e", 0.3, -0
 # The sign-in page's ship: the large three-master at anchor in Guérard's Basin at Dieppe (the footer's plate), as a
 # tone map. components/auth/dither.ts holds its proportions (960 x 681 of the scan) and where its lamps are.
 auth_ship("auth-ship", "1222c9b7-7114-2853-0b29-b942a2248d79", (0.345, 0.185, 0.665, 0.545), 480)
-
-# The ink of buttons and links: the sea of David Young Cameron's Robin Hood's Bay, 1907 (etching and drypoint).
-# `sea-water` is open water, cut close so that single lines still show at the size of a word: lines with paper
-# between them, for behind the words of a button or a link. app/coast.css places it.
-CAMERON = "6b04b9b9-7733-54ab-bb8b-74ecde3d6a88"
-passage("sea-water", CAMERON, (1800, 1508, 2180, 1600), 400, lo=0.46, hi=0.72, thin=0.85, left=0.2, right=0.34, top=0.3, bottom=0.3, trim=True)
 
 # Not from a drawing: a thin wash of watercolour whose colour has run to its edges, for the water under the bridge.
 stroke("paint-c", 58, tone=0.4, rim=(0.5, 0.2), body=0.62, drops=3)

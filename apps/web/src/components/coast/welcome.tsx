@@ -127,7 +127,7 @@ export function Welcome() {
     <div id="coast" className="coast-paper min-h-svh">
       <BoilFilter />
       <ScrollFx root="coast" />
-      <SiteHeader signIn={SIGN_IN} signUp={SIGN_UP} />
+      <SiteHeader signIn={SIGN_IN} />
 
       <main>
         {/* The pier light. The words sit in the drawing's open sky, and the woman on the pier is thinking what the visitor is. */}
