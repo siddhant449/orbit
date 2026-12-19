@@ -1433,6 +1433,36 @@
     font-size: 17px;
     line-height: 1.5;
   }
+  /* The five steps are read side by side as they are swiped, so they are set on shared lines: the row is one grid
+     and each step takes its rows from it (when, title, words, picture). Every title starts where the others do
+     however many lines the one before it took, so does every text, and every picture starts and ends on one line,
+     with its card filling it (components/coast/sheets.tsx says where each card takes up the slack). */
+  .coast-swipe > [data-station] > .coast-step__pic {
+    display: grid;
+  }
+  @supports (grid-template-rows: subgrid) {
+    .coast-swipe.coast-steps {
+      display: grid;
+      grid-auto-flow: column;
+      grid-auto-columns: 88%;
+      grid-template-rows: repeat(3, auto) 1fr;
+      gap: 0 14px;
+    }
+    .coast-swipe.coast-steps > [data-station] {
+      grid-row: span 4;
+      grid-template-rows: subgrid;
+      row-gap: 0;
+      align-items: stretch;
+    }
+    .coast-swipe.coast-steps > [data-station] > :first-child {
+      display: grid;
+      grid-row: span 3;
+      grid-template-rows: subgrid;
+    }
+    .coast-swipe.coast-steps > [data-station] > .coast-step__pic {
+      margin-top: 18px;
+    }
+  }
   .coast-swipe .coast-tile__view {
     min-width: 0;
   }

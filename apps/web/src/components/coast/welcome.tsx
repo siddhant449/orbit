@@ -43,7 +43,7 @@ const STEPS: Array<{ mark: string; when: string; title: string; body: string; br
     when: "Then",
     title: "Give it your material.",
     body: `Save web pages and notes to your knowledge base, and tell ${BRAND} the facts that matter: who you write for, what you do, what you never say. It keeps them as memories and writes from them.`,
-    brief: `Save pages and notes, and tell ${BRAND} who you write for. It writes from what it knows about you.`,
+    brief: `Save pages and notes, and say who you write for. ${BRAND} writes from what it knows.`,
     sheet: <MaterialSheet />,
     spot: "quay",
     width: "clamp(124px, 11.6vw, 164px)",
@@ -227,7 +227,7 @@ export function Welcome() {
           </div>
           <div data-voyage className="relative mt-[3vh]">
             <div className="coast-wrap">
-              <Swipe as="ol" label="The five steps" line={false}>
+              <Swipe as="ol" label="The five steps" line={false} className="coast-steps">
               {STEPS.map((s, i) => (
                 <li key={s.title} data-station className="grid items-center gap-x-16 gap-y-8 py-[5vh] lg:grid-cols-12 lg:py-[9vh]">
                   <div className={cn("lg:col-span-5", i % 2 === 1 && "lg:order-2 lg:col-start-8")} data-reveal>

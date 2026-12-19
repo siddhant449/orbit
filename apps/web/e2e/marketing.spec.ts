@@ -447,6 +447,44 @@ test.describe("signed out", () => {
     expect(screens).toBeLessThan(13);
   });
 
+  test("on a phone the five steps line up: every title, text and card starts at one height, and every card is one length", async ({ page }) => {
+    // At rest, so that a card not yet swiped to is measured where it stands and not where it waits to be revealed.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const width of [390, 360, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/welcome");
+      const steps = page.locator('[data-swipe][aria-label="The five steps"]');
+      await expect(steps.locator("[data-station]")).toHaveCount(5);
+      const cards = await steps.locator("[data-station]").evaluateAll((els) =>
+        els.map((el) => {
+          const top = el.getBoundingClientRect().top;
+          const shown = (n: Element) => getComputedStyle(n).display !== "none" && n.getClientRects().length > 0;
+          const at = (n: Element) => Math.round(n.getBoundingClientRect().top - top);
+          const pic = el.querySelector(".coast-step__pic")!;
+          // The cards of the picture: sheets of paper, and the small posts that lie on them.
+          const sheets = [...pic.querySelectorAll(".coast-sheet, .coast-mini")].filter(shown).map((n) => n.getBoundingClientRect());
+          return {
+            title: at(el.querySelector("h3")!),
+            words: at([...el.querySelectorAll("p.type-lead")].find(shown)!),
+            start: at(pic),
+            end: Math.round(pic.getBoundingClientRect().bottom - top),
+            firstCard: Math.round(Math.min(...sheets.map((r) => r.top)) - top),
+            lastCard: Math.round(Math.max(...sheets.map((r) => r.bottom)) - top),
+          };
+        }),
+      );
+      const note = `${width} px: ${JSON.stringify(cards)}`;
+      const spread = (key: keyof (typeof cards)[number]) => Math.max(...cards.map((c) => c[key])) - Math.min(...cards.map((c) => c[key]));
+      // Across the row every title, every text and every picture begins on one line, and every picture ends on one.
+      for (const key of ["title", "words", "start", "end"] as const) expect(spread(key), `${key}, ${note}`).toBeLessThanOrEqual(1);
+      // And each picture's cards fill it: the first begins where the picture does, the last ends where it does.
+      for (const c of cards) {
+        expect(Math.abs(c.firstCard - c.start), note).toBeLessThanOrEqual(1);
+        expect(Math.abs(c.lastCard - c.end), note).toBeLessThanOrEqual(1);
+      }
+    }
+  });
+
   test("the home page is a full page: every section is there, and each drawing is credited", async ({ page }) => {
     await page.goto("/welcome");
     for (const name of [
