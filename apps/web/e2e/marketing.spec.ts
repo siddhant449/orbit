@@ -146,11 +146,12 @@ test.describe("signed out", () => {
     expect(Math.abs(keel - a!.y), `hulls at ${Math.round(keel)}, desk edge at ${Math.round(a!.y)}`).toBeLessThanOrEqual(5);
   });
 
-  test("the hero's lines and its button begin at one edge, with room between the words and the buttons, on a desk and on a phone", async ({ page }) => {
+  test("the hero's lines and its button begin at one edge, with room between the words and the buttons, and both buttons stand on one row, on a desk and on a phone", async ({ page }) => {
     for (const size of [
       { width: 1440, height: 900 },
       { width: 390, height: 844 },
       { width: 340, height: 740 },
+      { width: 320, height: 640 },
     ]) {
       await page.setViewportSize(size);
       await page.goto("/welcome");
@@ -166,22 +167,24 @@ test.describe("signed out", () => {
           };
           const rect = (sel: string) => hero.querySelector(sel)!.getBoundingClientRect();
           // A button's own words, leaving out the paint behind them.
-          const letters = (sel: string) => {
+          const letters = (sel: string, side: "left" | "right" = "left") => {
             const range = document.createRange();
             range.selectNodeContents([...hero.querySelector(sel)!.childNodes].find((n) => n.nodeType === Node.TEXT_NODE)!);
-            return range.getClientRects()[0].left;
+            return range.getClientRects()[0][side];
           };
           return {
             starts: { eyebrow: words(".coast-eyebrow"), title: words("h1"), lead: words(".type-lead"), button: rect(".ink--full").left },
             paint: rect(".ink--full .ink__paint").left,
             gap: rect(".ink--full").top - rect(".type-lead").bottom,
-            // The second button is bare words: where they start, and whether they have dropped to a row of their own.
-            second: { left: letters(".ink--line"), below: rect(".ink--line").top >= rect(".ink--full").bottom },
+            // The second button is bare words: whether they have dropped to a row of their own, and where they end.
+            second: { below: rect(".ink--line").top >= rect(".ink--full").bottom, right: letters(".ink--line", "right") },
+            lead: rect(".type-lead"),
+            page: document.documentElement.clientWidth,
           };
         });
-      if (edges.second.below) {
-        expect(Math.abs(edges.second.left - edges.starts.eyebrow), `second button's words start at ${edges.second.left.toFixed(1)} (${size.width} wide)`).toBeLessThanOrEqual(1);
-      }
+      // The two buttons are one row on every screen, and the row ends inside the page's margin.
+      expect(edges.second.below, `second button fell under the first (${size.width} wide)`).toBe(false);
+      expect(edges.second.right, `${size.width} wide`).toBeLessThanOrEqual(edges.page - edges.starts.eyebrow + 1);
       for (const [name, x] of Object.entries(edges.starts)) {
         expect(Math.abs(x - edges.starts.eyebrow), `${name} starts at ${x.toFixed(1)}, the first line at ${edges.starts.eyebrow.toFixed(1)} (${size.width} wide)`).toBeLessThanOrEqual(1);
       }
@@ -191,7 +194,7 @@ test.describe("signed out", () => {
     }
   });
 
-  test("a button is a piece of etched sea: the main one is inked, the others are bare words until the pointer comes", async ({ page }) => {
+  test("a button is words over a passage of etched sea: pen lines behind the main one, behind the others only when the pointer comes", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/welcome");
     const hero = page.locator("main > section").first();
@@ -199,22 +202,33 @@ test.describe("signed out", () => {
     const second = hero.getByRole("link", { name: "See how it works" });
     for (const link of [main, second]) await expect(link.locator(".ink__paint")).toHaveCount(1);
     await expect(main.locator(".ink__paint *")).toHaveCount(0);
-    await expect(main.locator(".ink__paint")).toHaveCSS("opacity", "1");
-    await expect(second.locator(".ink__paint")).toHaveCSS("opacity", "0");
-    // The ink is cut from a real etching (see public/art/CREDITS.md): dark water for the main button, open water
-    // lines for the rest.
+    // The ink is cut from a real etching (see public/art/CREDITS.md): the same open water, lines with paper between
+    // them, behind every button. The main one shows it without being asked, lightly enough to read the words through.
     const picture = (link: typeof main) => link.locator(".ink__paint").evaluate((el) => getComputedStyle(el).maskImage);
-    expect(await picture(main)).toContain("/art/sea-ink");
+    expect(await picture(main)).toContain("/art/sea-water");
     expect(await picture(second)).toContain("/art/sea-water");
-    // A calm block the size of the button, not a puddle spreading round it: hardly taller than the button, and no
-    // lower than it.
+    const strength = Number(await main.locator(".ink__paint").evaluate((el) => getComputedStyle(el).opacity));
+    expect(strength).toBeGreaterThanOrEqual(0.5);
+    expect(strength).toBeLessThanOrEqual(0.7);
+    await expect(second.locator(".ink__paint")).toHaveCSS("opacity", "0");
+    // No block of colour with white words on it any more: both buttons are set in the page's own ink.
+    const colour = (link: typeof main) => link.evaluate((el) => getComputedStyle(el).color);
+    expect(await colour(main)).toBe(await colour(second));
+    await expect(page.locator('link[href*="sea-ink"]')).toHaveCount(0);
+    // The lines keep to the words: no taller than the button, and hardly wider.
     const size = await main.evaluate((el) => {
       const box = el.getBoundingClientRect();
       const ink = el.querySelector(".ink__paint")!.getBoundingClientRect();
-      return { tall: ink.height / box.height, below: ink.bottom - box.bottom };
+      return { tall: ink.height / box.height, left: box.left - ink.left, right: ink.right - box.right };
     });
-    expect(size.tall).toBeLessThanOrEqual(1.2);
-    expect(size.below).toBeLessThanOrEqual(0);
+    expect(size.tall).toBeLessThanOrEqual(1);
+    expect(size.left).toBeLessThanOrEqual(8);
+    expect(size.right).toBeLessThanOrEqual(8);
+    // Under the pointer the pen goes over the main button's lines once more.
+    const again = () => main.evaluate((el) => Number(getComputedStyle(el, "::after").opacity));
+    expect(await again()).toBe(0);
+    await main.hover();
+    await expect.poll(again).toBeGreaterThan(0.3);
     await second.hover();
     await expect.poll(async () => Number(await second.locator(".ink__paint").evaluate((el) => getComputedStyle(el).opacity))).toBeGreaterThan(0.5);
     // The same in the header: a link is bare until it is pointed at.
@@ -394,6 +408,20 @@ test.describe("signed out", () => {
     const steps = page.locator('[data-swipe][aria-label="The five steps"]');
     await expect(steps.locator("[data-station]")).toHaveCount(5);
     const sea = page.locator(".voyage-sea");
+    // A step's picture is shown whole: nothing of it is cut off or fades away at its foot.
+    const cut = await steps.locator(".coast-step__pic").evaluateAll((els) =>
+      els.map((el) => {
+        const box = el.getBoundingClientRect();
+        const lowest = Math.max(...[...el.querySelectorAll("*")].filter((n) => getComputedStyle(n).display !== "none" && n.getClientRects().length > 0).map((n) => n.getBoundingClientRect().bottom));
+        return { clip: getComputedStyle(el).overflowY, over: Math.round(lowest - box.bottom), fade: getComputedStyle(el).maskImage };
+      }),
+    );
+    for (const [i, c] of cut.entries()) {
+      expect(c.clip, `step ${i + 1}: ${JSON.stringify(cut)}`).toBe("visible");
+      expect(c.fade, `step ${i + 1}`).toBe("none");
+      // Its box holds all of it. (A part of a card not yet swiped to waits a few pixels low to be revealed.)
+      expect(c.over, `step ${i + 1}: ${JSON.stringify(cut)}`).toBeLessThanOrEqual(12);
+    }
     // A step is read without scrolling inside it: each card fits between the header and the sea strip at the foot.
     const room = await page.evaluate(() => innerHeight - document.querySelector("header")!.getBoundingClientRect().height - document.querySelector(".voyage-sea")!.getBoundingClientRect().height);
     const heights = await steps.locator("[data-station]").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)));
