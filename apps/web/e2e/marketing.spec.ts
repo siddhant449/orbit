@@ -188,34 +188,52 @@ test.describe("signed out", () => {
       for (const [name, x] of Object.entries(edges.starts)) {
         expect(Math.abs(x - edges.starts.eyebrow), `${name} starts at ${x.toFixed(1)}, the first line at ${edges.starts.eyebrow.toFixed(1)} (${size.width} wide)`).toBeLessThanOrEqual(1);
       }
-      // The paint begins a hair before the box, as a stroke's edge is ragged; never far from it.
+      // The oval begins a hair before the box, as a round thing set against a straight edge must; never far from it.
       expect(Math.abs(edges.paint - edges.starts.eyebrow), `paint starts at ${edges.paint.toFixed(1)} (${size.width} wide)`).toBeLessThanOrEqual(8);
       expect(edges.gap, `${size.width} wide`).toBeGreaterThanOrEqual(48);
     }
   });
 
-  test("a button is words over a passage of etched sea: pen lines behind the main one, behind the others only when the pointer comes", async ({ page }) => {
+  test("a button is words in a pen's oval: the main one is ringed from the start and fills under the pointer, a link is ringed only when the pointer comes, and Sign in is ringed and filled", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/welcome");
     const hero = page.locator("main > section").first();
+    const header = page.getByRole("banner");
     const main = hero.getByRole("link", { name: "Start writing" });
     const second = hero.getByRole("link", { name: "See how it works" });
-    for (const link of [main, second]) await expect(link.locator(".ink__paint")).toHaveCount(1);
-    await expect(main.locator(".ink__paint *")).toHaveCount(0);
-    // The ink is cut from a real etching (see public/art/CREDITS.md): the same open water, lines with paper between
-    // them, behind every button. The main one shows it without being asked, lightly enough to read the words through.
-    const picture = (link: typeof main) => link.locator(".ink__paint").evaluate((el) => getComputedStyle(el).maskImage);
-    expect(await picture(main)).toContain("/art/sea-water");
-    expect(await picture(second)).toContain("/art/sea-water");
-    const strength = Number(await main.locator(".ink__paint").evaluate((el) => getComputedStyle(el).opacity));
-    expect(strength).toBeGreaterThanOrEqual(0.5);
-    expect(strength).toBeLessThanOrEqual(0.7);
-    await expect(second.locator(".ink__paint")).toHaveCSS("opacity", "0");
-    // No block of colour with white words on it any more: both buttons are set in the page's own ink.
-    const colour = (link: typeof main) => link.evaluate((el) => getComputedStyle(el).color);
+    const link = header.getByRole("link", { name: "How it works" });
+    const signIn = header.getByRole("link", { name: "Sign in" });
+    // The header has no second way to the same place: its only button is Sign in.
+    await expect(header.getByRole("link", { name: "Start writing" })).toHaveCount(0);
+    // What stands behind a button's words: the oval (how many degrees of it the pen has drawn, and what it is cut
+    // from), and the bubble inside it (whether the button has one, how far it has filled, and with what).
+    const paint = (el: typeof main) =>
+      el.locator(".ink__paint").evaluate((p) => {
+        const ring = getComputedStyle(p, "::after");
+        const pool = getComputedStyle(p, "::before");
+        const fills = pool.content !== "none";
+        return { turn: parseFloat(ring.getPropertyValue("--ink-turn")), ring: ring.maskImage, fills, pool: fills ? pool.clipPath : "", ink: pool.backgroundColor };
+      });
+    const turn = async (el: typeof main) => (await paint(el)).turn;
+    const pool = async (el: typeof main) => (await paint(el)).pool;
+    const colour = (el: typeof main) => el.evaluate((n) => getComputedStyle(n).color);
+    for (const el of [main, second, link, signIn]) {
+      await expect(el.locator(".ink__paint")).toHaveCount(1);
+      await expect(el.locator(".ink__paint *")).toHaveCount(0);
+      // The oval is drawn for this page, in one line of a pen; the wash of etched water is gone.
+      const ring = (await paint(el)).ring;
+      expect(ring).toContain("data:image/svg+xml");
+      expect(ring).not.toContain("sea-water");
+    }
+    await expect(page.locator('link[href*="sea-water"]')).toHaveCount(0);
+    // The main button is ringed without being asked, and is not yet filled: its words are in the page's own ink.
+    await expect.poll(() => turn(main)).toBe(360);
+    expect((await paint(main)).fills).toBe(true);
+    expect(await pool(main)).toMatch(/^circle\(0%/);
     expect(await colour(main)).toBe(await colour(second));
-    await expect(page.locator('link[href*="sea-ink"]')).toHaveCount(0);
-    // The lines keep to the words: no taller than the button, and hardly wider.
+    // The others are bare words until they are pointed at.
+    for (const el of [second, link, signIn]) expect(await turn(el)).toBe(0);
+    // The oval keeps to the button: no taller than it, and hardly wider.
     const size = await main.evaluate((el) => {
       const box = el.getBoundingClientRect();
       const ink = el.querySelector(".ink__paint")!.getBoundingClientRect();
@@ -224,23 +242,48 @@ test.describe("signed out", () => {
     expect(size.tall).toBeLessThanOrEqual(1);
     expect(size.left).toBeLessThanOrEqual(8);
     expect(size.right).toBeLessThanOrEqual(8);
-    // Under the pointer the pen goes over the main button's lines once more.
-    const again = () => main.evaluate((el) => Number(getComputedStyle(el, "::after").opacity));
-    expect(await again()).toBe(0);
+    // Under the pointer the main button fills, and its words change colour to be read on the filling.
+    const bare = await colour(main);
     await main.hover();
-    await expect.poll(again).toBeGreaterThan(0.3);
-    await second.hover();
-    await expect.poll(async () => Number(await second.locator(".ink__paint").evaluate((el) => getComputedStyle(el).opacity))).toBeGreaterThan(0.5);
-    // The same in the header: a link is bare until it is pointed at.
-    const link = page.locator("header").getByRole("link", { name: "How it works" });
-    await expect(link.locator(".ink__paint")).toHaveCSS("opacity", "0");
-    await link.hover();
-    await expect.poll(async () => Number(await link.locator(".ink__paint").evaluate((el) => getComputedStyle(el).opacity))).toBeGreaterThan(0.5);
+    await expect.poll(() => pool(main)).toMatch(/^circle\(1\d\d%/);
+    await expect.poll(() => colour(main)).not.toBe(bare);
+    // A link gets the oval and nothing else: the second button here, and a link of the header.
+    for (const el of [second, link]) {
+      const before = await colour(el);
+      await el.hover();
+      await expect.poll(() => turn(el)).toBe(360);
+      expect((await paint(el)).fills).toBe(false);
+      if (el === second) expect(await colour(el)).toBe(before);
+    }
+    // Sign in gets both: the oval, and the bubble inside it.
+    expect((await paint(signIn)).fills).toBe(true);
+    await signIn.hover();
+    await expect.poll(() => turn(signIn)).toBe(360);
+    await expect.poll(() => pool(signIn)).toMatch(/^circle\(1\d\d%/);
+    await expect.poll(() => colour(signIn)).not.toBe(bare);
+    // And loses both when the pointer leaves.
+    await page.mouse.move(700, 500);
+    await expect.poll(() => turn(signIn)).toBe(0);
+    await expect.poll(() => pool(signIn)).toMatch(/^circle\(0%/);
     // No arrows anywhere on a button or a link.
     await expect(page.locator(".ink svg")).toHaveCount(0);
+    // The filling is the theme's ink: blue by day with white words, lavender by night with dark ones.
+    for (const [theme, ink, words] of [
+      ["light", "rgb(43, 63, 160)", "rgb(255, 255, 255)"],
+      ["dark", "rgb(179, 162, 255)", "rgb(18, 14, 34)"],
+    ] as const) {
+      await page.evaluate((t) => localStorage.setItem("orbit-theme", t), theme);
+      await page.reload();
+      for (const el of [main, signIn]) {
+        await el.hover();
+        await expect.poll(() => pool(el), theme).toMatch(/^circle\(1\d\d%/);
+        expect((await paint(el)).ink, theme).toBe(ink);
+        await expect.poll(() => colour(el), theme).toBe(words);
+      }
+    }
   });
 
-  test("the ink of two buttons side by side never runs together, on a desk and on a phone", async ({ page }) => {
+  test("the ovals of two buttons side by side never run together, on a desk and on a phone", async ({ page }) => {
     for (const size of [
       { width: 1440, height: 900 },
       { width: 390, height: 844 },
@@ -250,7 +293,7 @@ test.describe("signed out", () => {
       const hero = page.locator("main > section").first();
       const second = hero.getByRole("link", { name: "See how it works" });
       await second.hover();
-      await expect.poll(async () => Number(await second.locator(".ink__paint").evaluate((el) => getComputedStyle(el).opacity))).toBeGreaterThan(0.3);
+      await expect.poll(() => second.locator(".ink__paint").evaluate((el) => parseFloat(getComputedStyle(el, "::after").getPropertyValue("--ink-turn")))).toBe(360);
       const ink = await hero.evaluate((el) => {
         const box = (sel: string) => el.querySelector(sel)!.getBoundingClientRect();
         return {
@@ -378,10 +421,9 @@ test.describe("signed out", () => {
     // The strip stays at the foot of the window while the steps pass.
     const rect = await sea.boundingBox();
     expect(Math.round(rect!.y + rect!.height)).toBe(900);
-    // The header marks the part being read, and offers its own way in once the hero has gone.
+    // The header marks the part being read.
     const header = page.getByRole("banner");
     await expect(header.getByRole("link", { name: "How it works" })).toHaveAttribute("aria-current", "location");
-    await expect(header.getByRole("link", { name: "Start writing" })).toBeVisible();
     await centre(4);
     await expect.poll(voyage).toBeGreaterThan(0.95);
     await expect(sea.locator("[data-mark]").nth(4)).toHaveAttribute("data-on", "true");
@@ -445,6 +487,44 @@ test.describe("signed out", () => {
     // Stacked, this page ran to twenty-one screens.
     const screens = (await page.evaluate(() => document.documentElement.scrollHeight)) / 844;
     expect(screens).toBeLessThan(13);
+  });
+
+  test("on a phone the five steps line up: every title, text and card starts at one height, and every card is one length", async ({ page }) => {
+    // At rest, so that a card not yet swiped to is measured where it stands and not where it waits to be revealed.
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    for (const width of [390, 360, 320]) {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto("/welcome");
+      const steps = page.locator('[data-swipe][aria-label="The five steps"]');
+      await expect(steps.locator("[data-station]")).toHaveCount(5);
+      const cards = await steps.locator("[data-station]").evaluateAll((els) =>
+        els.map((el) => {
+          const top = el.getBoundingClientRect().top;
+          const shown = (n: Element) => getComputedStyle(n).display !== "none" && n.getClientRects().length > 0;
+          const at = (n: Element) => Math.round(n.getBoundingClientRect().top - top);
+          const pic = el.querySelector(".coast-step__pic")!;
+          // The cards of the picture: sheets of paper, and the small posts that lie on them.
+          const sheets = [...pic.querySelectorAll(".coast-sheet, .coast-mini")].filter(shown).map((n) => n.getBoundingClientRect());
+          return {
+            title: at(el.querySelector("h3")!),
+            words: at([...el.querySelectorAll("p.type-lead")].find(shown)!),
+            start: at(pic),
+            end: Math.round(pic.getBoundingClientRect().bottom - top),
+            firstCard: Math.round(Math.min(...sheets.map((r) => r.top)) - top),
+            lastCard: Math.round(Math.max(...sheets.map((r) => r.bottom)) - top),
+          };
+        }),
+      );
+      const note = `${width} px: ${JSON.stringify(cards)}`;
+      const spread = (key: keyof (typeof cards)[number]) => Math.max(...cards.map((c) => c[key])) - Math.min(...cards.map((c) => c[key]));
+      // Across the row every title, every text and every picture begins on one line, and every picture ends on one.
+      for (const key of ["title", "words", "start", "end"] as const) expect(spread(key), `${key}, ${note}`).toBeLessThanOrEqual(1);
+      // And each picture's cards fill it: the first begins where the picture does, the last ends where it does.
+      for (const c of cards) {
+        expect(Math.abs(c.firstCard - c.start), note).toBeLessThanOrEqual(1);
+        expect(Math.abs(c.lastCard - c.end), note).toBeLessThanOrEqual(1);
+      }
+    }
   });
 
   test("the home page is a full page: every section is there, and each drawing is credited", async ({ page }) => {
