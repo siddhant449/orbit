@@ -2,7 +2,7 @@
 
 import dynamic from "next/dynamic";
 
-/** Client-only and split out of the page bundle, so the form paints first; the ground shows until it mounts. */
+/** The picture is drawn in the browser, and split out of the page bundle so the form paints first; the ground shows until it mounts. */
 const DitherCanvas = dynamic(() => import("./dither-canvas"), {
   ssr: false,
   loading: () => <div className="absolute inset-0 bg-ground" />,

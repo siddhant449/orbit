@@ -20,9 +20,9 @@ function Sheet({ label, children, className }: { label: string; children: ReactN
   );
 }
 
-function Row({ kind, children }: { kind: string; children: ReactNode }) {
+function Row({ kind, children, className }: { kind: string; children: ReactNode; className?: string }) {
   return (
-    <li className="flex items-baseline gap-4 border-t border-line-3 py-3 first:border-t-0">
+    <li className={cn("flex items-baseline gap-4 border-t border-line-3 py-3 first:border-t-0", className)}>
       <span className="w-[76px] shrink-0 text-[11.5px] font-medium uppercase tracking-[0.12em] text-text-3">{kind}</span>
       <span className="text-[14.5px] leading-snug text-text">{children}</span>
     </li>
@@ -105,8 +105,8 @@ function MiniPost({ name = "A studio founder", sub = "Example post", initial = "
   );
 }
 
-/** The box at the top of a LinkedIn feed, where every post begins. */
-function Composer() {
+/** The box at the top of a LinkedIn feed, where every post begins. `brief`: on a phone, the box alone. */
+function Composer({ brief }: { brief?: boolean }) {
   const kinds = [
     [ImageIcon, "Photo"],
     [SquarePlay, "Video"],
@@ -121,7 +121,7 @@ function Composer() {
           <span className="coast-caret" />
         </span>
       </div>
-      <div className="mt-3 flex justify-around text-[12.5px] font-medium text-text-3">
+      <div className={cn("mt-3 flex justify-around text-[12.5px] font-medium text-text-3", brief && "max-sm:hidden")}>
         {kinds.map(([Icon, label]) => (
           <span key={label} className="inline-flex items-center gap-1.5">
             <Icon className="size-4" strokeWidth={1.6} />
@@ -159,6 +159,11 @@ export function SameyPosts({ className }: { className?: string }) {
   );
 }
 
+/*
+ * The five steps. On a phone each is one card of a row that is swiped, and is shown whole: so each sheet has a
+ * shorter form there (`max-sm:` classes), with the parts that say least left out.
+ */
+
 /** Step one: two of your own posts, read for how you write, and what comes out of that. */
 export function VoiceSheet() {
   const rules = ["Plain words over jargon", "Short paragraphs", "No hashtags", "Never ends on a question for likes"];
@@ -182,7 +187,7 @@ export function VoiceSheet() {
         <p className="mt-5 text-[12.5px] font-medium text-text-3">Your rules</p>
         <ul className="mt-2.5 flex flex-wrap gap-1.5">
           {rules.map((r, i) => (
-            <li key={r} className="coast-seq rounded-pill border border-line-control px-3 py-1 text-[12.5px] text-text-soft" style={{ "--seq": 300 + i * 140 } as CSSProperties}>
+            <li key={r} className={cn("coast-seq rounded-pill border border-line-control px-3 py-1 text-[12.5px] text-text-soft", i === rules.length - 1 && "max-sm:hidden")} style={{ "--seq": 300 + i * 140 } as CSSProperties}>
               {r}
             </li>
           ))}
@@ -196,8 +201,8 @@ export function VoiceSheet() {
 export function MaterialSheet() {
   return (
     <div className="coast-sheet overflow-hidden">
-      <div className="coast-cover">
-        <Spot name="yachts" width="150px" reveal={false} className="!absolute bottom-[-8px] right-[9%]" />
+      <div className="coast-cover max-sm:!h-[68px]">
+        <Spot name="yachts" width="150px" reveal={false} className="!absolute bottom-[-8px] right-[9%] max-sm:!w-[112px]" />
       </div>
       <div className="px-6 pb-6 sm:px-7">
         <span className="coast-avatar coast-avatar--large -mt-9">S</span>
@@ -205,12 +210,14 @@ export function MaterialSheet() {
           <p className="text-[17px] font-semibold leading-tight text-text">A studio founder</p>
           <span className="coast-tag">Example</span>
         </div>
-        <p className="mt-1 text-[13.5px] text-text-2">Founder of a small design studio for health startups</p>
-        <p className="coast-eyebrow mt-6 !text-[11px] !text-text-3">Knowledge and memories</p>
+        <p className="mt-1 text-[13.5px] text-text-2 max-sm:hidden">Founder of a small design studio for health startups</p>
+        <p className="coast-eyebrow mt-6 !text-[11px] !text-text-3 max-sm:mt-5">Knowledge and memories</p>
         <ul className="mt-2">
           <Row kind="Note">What we learned when we changed our pricing</Row>
           <Row kind="Web page">The post that announced our launch</Row>
-          <Row kind="Memory">Writes for founders who are not designers</Row>
+          <Row kind="Memory" className="max-sm:hidden">
+            Writes for founders who are not designers
+          </Row>
           <Row kind="Memory">No hashtags, ever</Row>
         </ul>
       </div>
@@ -227,14 +234,14 @@ export function IdeasSheet() {
   ];
   return (
     <div>
-      <Composer />
-      <p aria-hidden="true" className="type-hand my-3 pl-4 text-accent-text">
+      <Composer brief />
+      <p aria-hidden="true" className="type-hand my-3 pl-4 text-accent-text max-sm:hidden">
         nothing to say? start from one of these
       </p>
-      <Sheet label="Ideas for you" className="!pb-3">
+      <Sheet label="Ideas for you" className="!pb-3 max-sm:mt-3">
         <ul className="mt-3">
           {ideas.map(([title, from], i) => (
-            <li key={title} className="coast-seq flex items-center justify-between gap-4 border-t border-line-3 py-3.5 first:border-t-0" style={{ "--seq": 200 + i * 160 } as CSSProperties}>
+            <li key={title} className={cn("coast-seq flex items-center justify-between gap-4 border-t border-line-3 py-3.5 first:border-t-0", i === ideas.length - 1 && "max-sm:hidden")} style={{ "--seq": 200 + i * 160 } as CSSProperties}>
               <span>
                 <span className="type-card-title block text-text">{title}</span>
                 <span className="mt-1 block text-[12.5px] text-text-3">{from}</span>
@@ -254,8 +261,8 @@ export function DraftSheet() {
     <div className="coast-sheet grid overflow-hidden sm:grid-cols-[minmax(0,4fr)_minmax(0,6fr)]">
       <div className="flex flex-col justify-end gap-2.5 border-b border-line-3 p-5 text-[13px] leading-snug sm:border-b-0 sm:border-r">
         <p className="coast-eyebrow mb-auto !text-[11px] !text-text-3">Chat</p>
-        <p className="ml-auto w-fit max-w-[92%] rounded-[13px] rounded-br-[4px] bg-accent px-3.5 py-2 text-on-accent">Write about the line we cut from the pricing page.</p>
-        <p className="w-fit max-w-[92%] rounded-[13px] rounded-bl-[4px] border border-line-3 px-3.5 py-2 text-text-soft">Here is a first draft, in your voice.</p>
+        <p className="ml-auto w-fit max-w-[92%] rounded-[13px] rounded-br-[4px] bg-accent px-3.5 py-2 text-on-accent max-sm:hidden">Write about the line we cut from the pricing page.</p>
+        <p className="w-fit max-w-[92%] rounded-[13px] rounded-bl-[4px] border border-line-3 px-3.5 py-2 text-text-soft max-sm:hidden">Here is a first draft, in your voice.</p>
         <p className="coast-seq ml-auto w-fit max-w-[92%] rounded-[13px] rounded-br-[4px] bg-accent px-3.5 py-2 text-on-accent" style={{ "--seq": 300 } as CSSProperties}>
           Make the opening less like an announcement.
         </p>
@@ -265,14 +272,14 @@ export function DraftSheet() {
       </div>
       <div className="p-5">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-          <p className="coast-eyebrow whitespace-nowrap !text-[11px] !text-text-3">Post preview</p>
+          <p className="coast-eyebrow whitespace-nowrap !text-[11px] !text-text-3 max-sm:hidden">Post preview</p>
           <span aria-hidden="true" className="-ml-2 flex items-center gap-0.5 whitespace-nowrap text-[11.5px] font-medium text-text-3 sm:ml-0">
             <span className="px-2 py-1">Mobile</span>
             <span className="rounded-[7px] bg-accent-wash px-2 py-1 text-accent-text">Desktop</span>
             <span className="px-2 py-1">Hook only</span>
           </span>
         </div>
-        <div className="mt-4">
+        <div className="mt-4 max-sm:hidden">
           <Author name="You" sub="Founder of a small design studio" initial="Y" degree="You" />
         </div>
         <div className="mt-3.5 space-y-2.5 text-[14px] leading-[1.55] text-text">
@@ -282,10 +289,12 @@ export function DraftSheet() {
               Last week we deleted one line from our pricing page.
             </ins>
           </p>
-          <p>It was the line we were proudest of. It was also the one nobody understood.</p>
+          <p className="max-sm:hidden">It was the line we were proudest of. It was also the one nobody understood.</p>
           <p className="text-text-3">&hellip;more</p>
         </div>
-        <Actions />
+        <div className="max-sm:hidden">
+          <Actions />
+        </div>
       </div>
     </div>
   );
@@ -298,15 +307,15 @@ export function FinalSheet() {
       <PostCard name="You" sub="Founder of a small design studio" initial="Y" degree="You">
         <p>Last week we deleted one line from our pricing page.</p>
         <p>It was the line we were proudest of. It was also the one nobody understood.</p>
-        <p>So we cut it and wrote what it costs for each person. Fewer questions since. Nobody misses the line but us.</p>
+        <p className="max-sm:hidden">So we cut it and wrote what it costs for each person. Fewer questions since. Nobody misses the line but us.</p>
       </PostCard>
-      <div aria-hidden="true" className="mt-4 flex flex-wrap items-center justify-end gap-x-4 gap-y-2">
-        <span className="type-hand text-accent-text">reads like you? then it is ready</span>
-        <span className="coast-seq inline-flex h-10 items-center gap-2 rounded-pill bg-accent px-5 text-[14px] font-medium text-on-accent" style={{ "--seq": 500 } as CSSProperties}>
+      <div aria-hidden="true" className="mt-4 flex flex-wrap items-center justify-end gap-x-4 gap-y-2 max-sm:mt-3 max-sm:flex-nowrap max-sm:gap-x-2">
+        <span className="type-hand text-accent-text max-sm:hidden">reads like you? then it is ready</span>
+        <span className="coast-seq inline-flex h-10 items-center gap-2 rounded-pill bg-accent px-5 text-[14px] font-medium text-on-accent max-sm:h-9 max-sm:px-4 max-sm:text-[13px]" style={{ "--seq": 500 } as CSSProperties}>
           <Copy className="size-4" strokeWidth={1.7} />
           Copy post
         </span>
-        <span className="coast-seq inline-flex h-10 items-center gap-2 rounded-pill border border-line-control px-5 text-[14px] font-medium text-text" style={{ "--seq": 900 } as CSSProperties}>
+        <span className="coast-seq inline-flex h-10 items-center gap-2 rounded-pill border border-line-control px-5 text-[14px] font-medium text-text max-sm:h-9 max-sm:px-4 max-sm:text-[13px]" style={{ "--seq": 900 } as CSSProperties}>
           <Check className="size-4" strokeWidth={1.8} />
           Mark as posted
         </span>

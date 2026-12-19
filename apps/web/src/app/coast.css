@@ -1177,16 +1177,14 @@
 }
 
 /* ------------------------------------------------------------------ Inked buttons */
-/* A button here is a piece of etched sea with the words set on it (components/coast/ink.tsx). The ink is not drawn
-   by this page: it is cut from the water of a drypoint by D. Y. Cameron (public/art/sea-*.webp, made by
-   scripts/art/make-plates.py; see public/art/CREDITS.md), so it is in the same hand as the drawings round it.
-   `ink--full`, for the one main action, is the darkest water in the plate's corner: a calm block the size of the
-   button, straight along its left side and its foot where the plate itself ends, its lines thinning out above and
-   in a short tail to the right. It is the only ink that shows without being asked. `ink--line` (button-sized) and
-   `ink--quiet` (link-sized) are bare words; under the pointer a passage of open water, lines with paper between
-   them, is drawn in behind the words from the left. The block begins where the button's box begins, so a button
-   lines up with the text above it, and its tail is shorter than the space to the next button, so two inks never
-   run together. */
+/* A button here is words set over a passage of etched sea (components/coast/ink.tsx). The ink is not drawn by this
+   page: it is cut from the open water of a drypoint by D. Y. Cameron (public/art/sea-water.webp, made by
+   scripts/art/make-plates.py; see public/art/CREDITS.md), lines with paper between them, so it is in the same hand
+   as the drawings round it and the words read through it. `ink--full`, for the one main action, shows its lines
+   without being asked, and under the pointer the pen goes over them once more, from the left. `ink--line`
+   (button-sized) and `ink--quiet` (link-sized) are bare words; under the pointer the same water is drawn in behind
+   them. The main button's lines begin where its box begins, so it lines up with the text above it, and the lines
+   of every button end close to its words, so two inks side by side never run together. */
 .ink {
   position: relative;
   isolation: isolate;
@@ -1201,49 +1199,60 @@
 .ink--sm {
   --ink-pad: 20px;
 }
+/* The main action is its words and the lines behind them, with little room at the sides. */
+.ink--full {
+  --ink-pad: 18px;
+}
+.ink--full.ink--sm {
+  --ink-pad: 14px;
+}
 .ink:active {
   scale: 0.985;
 }
-/* The block's box, by the measures of the cut: the words' ground is 600 x 150 of the scan, set to the button's
-   width and to about three quarters of its height; the cut holds a hair of paper before the plate's edge, 114 more
-   to the right (the tail) and 65 more above (the thinning lines). */
-.ink__paint {
+/* The water. It starts a little before the words and ends a little after them, and stands as tall as the letters.
+   Behind bare words it waits unseen, is drawn in from the left when the pointer comes, and goes when it leaves.
+   The main button has it twice: once always there, and once more (`::after`) drawn over it under the pointer. */
+.ink__paint,
+.ink--full::after {
   position: absolute;
-  left: -1%;
-  top: -21.7%;
-  z-index: -1;
-  width: 120%;
-  height: 113.2%;
-  background: var(--accent);
-  -webkit-mask: url("/art/sea-ink.webp") center / 100% 100% no-repeat;
-  mask: url("/art/sea-ink.webp") center / 100% 100% no-repeat;
-  transition: background-color 260ms ease;
-}
-/* Full colour; a little deeper under the pointer. */
-.ink--full:hover .ink__paint,
-.ink--full:focus-visible .ink__paint {
-  background-color: color-mix(in srgb, var(--accent) 84%, #000);
-}
-.dark .ink--full:hover .ink__paint,
-.dark .ink--full:focus-visible .ink__paint {
-  background-color: color-mix(in srgb, var(--accent) 80%, #fff);
-}
-/* Bare words. The water waits unseen, is drawn in from the left when the pointer comes, and goes when it leaves.
-   It starts a little before the words and ends a little after them, and stands as tall as the letters. */
-.ink--line .ink__paint,
-.ink--quiet .ink__paint {
   left: max(-6px, calc(var(--ink-pad, 34px) - 12px));
   right: calc(var(--ink-pad, 34px) - 18px);
   top: 18%;
-  width: auto;
+  z-index: -1;
   height: 68%;
-  -webkit-mask-image: url("/art/sea-water.webp");
-  mask-image: url("/art/sea-water.webp");
+  background: var(--accent);
+  -webkit-mask: url("/art/sea-water.webp") center / 100% 100% no-repeat;
+  mask: url("/art/sea-water.webp") center / 100% 100% no-repeat;
   opacity: 0;
   clip-path: inset(-10% 100% -10% -4%);
   transition:
     opacity 380ms ease,
     clip-path 0s linear 380ms;
+}
+.ink--full::after {
+  content: "";
+  pointer-events: none;
+}
+.ink--full .ink__paint,
+.ink--full::after {
+  left: -2px;
+  right: -5px;
+  top: 13%;
+  height: 74%;
+}
+/* Light enough that the words read through it. */
+.ink--full .ink__paint {
+  opacity: 0.6;
+  clip-path: none;
+  transition: none;
+}
+.ink--full:hover::after,
+.ink--full:focus-visible::after {
+  opacity: 0.45;
+  clip-path: inset(-10% -4% -10% -4%);
+  transition:
+    clip-path 620ms cubic-bezier(0.3, 0.7, 0.2, 1),
+    opacity 120ms ease;
 }
 .ink--line:hover .ink__paint,
 .ink--line:focus-visible .ink__paint,
@@ -1255,11 +1264,15 @@
     clip-path 620ms cubic-bezier(0.3, 0.7, 0.2, 1),
     opacity 120ms ease;
 }
-/* On a narrow screen the second button has no room at its sides: its words start where the box does, so that they
-   sit beside the main button, or, on a narrower screen still, under it on the same edge as the rest of the text. */
+/* On a narrow screen the second button has no room at its sides, and on the narrowest the letters of both give a
+   little, so that the two always stand side by side on one row. */
 @media (max-width: 639px) {
   .ink--line {
     --ink-pad: 0px;
+  }
+  .ink--line,
+  .ink--full:not(.ink--sm) {
+    font-size: clamp(17.5px, 5.2vw, 20px);
   }
 }
 
@@ -1408,8 +1421,8 @@
     padding-top: 84px;
   }
   /* A step is its words and then its picture, from the top of the card down, and the whole of it fits the screen
-     between the header and the sea at the foot: the words are set a little smaller, and the picture shows through a
-     window of a fixed height, dying away at its lower edge where there is more of it than fits. */
+     between the header and the sea at the foot: the words are fewer and set a little smaller, and the picture is a
+     shorter one made for a phone (components/coast/sheets.tsx), shown whole. */
   .coast-swipe > [data-station] {
     align-content: start;
     padding-block: 0;
@@ -1419,14 +1432,6 @@
     margin-top: 12px;
     font-size: 17px;
     line-height: 1.5;
-  }
-  .coast-swipe .coast-step__pic {
-    height: clamp(230px, calc(100svh - 534px), 380px);
-    margin-inline: -10px;
-    padding: 4px 10px 0;
-    overflow: hidden;
-    -webkit-mask-image: linear-gradient(#000 calc(100% - 48px), transparent);
-    mask-image: linear-gradient(#000 calc(100% - 48px), transparent);
   }
   .coast-swipe .coast-tile__view {
     min-width: 0;
@@ -1459,7 +1464,10 @@
   .ink,
   .ink .ink__paint,
   .ink:hover .ink__paint,
-  .ink:focus-visible .ink__paint {
+  .ink:focus-visible .ink__paint,
+  .ink--full::after,
+  .ink--full:hover::after,
+  .ink--full:focus-visible::after {
     transition: none;
   }
   .fx-ready .bridge[data-reveal] .bridge__art {

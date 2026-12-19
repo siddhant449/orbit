@@ -6,8 +6,9 @@ the artist's marks become "ink" that CSS paints in the theme's colour.
 
 Four kinds of file come out: whole plates (the pier light for the hero, the harbour at night for the footer);
 "spots", small details cut from the other drawings (a boat, a row of houses, two people talking) that the pages
-scatter beside their text; the ink of buttons and links, two passages of sea cut from an etching; and one made
-here and not taken from any drawing, a wash of watercolour for the water under the bridge.
+scatter beside their text; the ink of buttons and links, a passage of sea cut from an etching; the sign-in
+page's ship, a tone map that the page prints in dots; and one made here and not taken from any drawing, a wash of
+watercolour for the water under the bridge.
 
     python3 scripts/art/make-plates.py [cache-dir]
 
@@ -166,6 +167,86 @@ def passage(name, image_id, box, width, flip=False, paper_v=206, black=44, lo=0.
     print(f"{name}.webp  {a.size[0]}x{a.size[1]}  {os.path.getsize(path) // 1024} KB")
 
 
+def smooth_outline(pts, n=24):
+    """A closed, smooth outline through `pts` (Catmull-Rom), as a list of points for a polygon."""
+    out, m = [], len(pts)
+    for i in range(m):
+        p0, p1, p2, p3 = pts[(i - 1) % m], pts[i], pts[(i + 1) % m], pts[(i + 2) % m]
+        for k in range(n):
+            t = k / float(n)
+            out.append(tuple(0.5 * ((2 * p1[j]) + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t
+                                    + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t ** 3) for j in (0, 1)))
+    return out
+
+
+def drop_specks(a, level, least):
+    """`a` with every island of ink smaller than `least` pixels wiped: stray grains of an aquatint's ground that
+    stand alone in the sky. An island is pixels above `level` that touch, corners included."""
+    w, h = a.size
+    on = bytearray(1 if v > level else 0 for v in a.getdata())
+    seen = bytearray(w * h)
+    wipe = Image.new("L", (w, h), 255)
+    px = wipe.load()
+    for start in range(w * h):
+        if not on[start] or seen[start]:
+            continue
+        seen[start] = 1
+        island, i = [start], 0
+        while i < len(island):
+            x, y = island[i] % w, island[i] // w
+            i += 1
+            for yy in range(max(0, y - 1), min(h, y + 2)):
+                for xx in range(max(0, x - 1), min(w, x + 2)):
+                    j = yy * w + xx
+                    if on[j] and not seen[j]:
+                        seen[j] = 1
+                        island.append(j)
+        if len(island) < least:
+            for j in island:
+                px[j % w, j // w] = 0
+    # Wiped with a little room round each grain, as its edge is fainter than `level`.
+    return ImageChops.multiply(a, wipe.filter(ImageFilter.MinFilter(5)))
+
+
+def auth_ship(name, image_id, box, width, lo=28, hi=58):
+    """The ship for the sign-in page, which prints it in dots (components/auth/dither.ts): a tone map, alpha = how
+    much ink. From a night aquatint, so the sky is not paper: its tone is measured (the brightest of each
+    neighbourhood, smoothed) and taken away, after the aquatint's grain is ironed out, so only what stands darker
+    than the sky is left: masts, yards, rigging, and the grains that still stand alone are dropped. Below the deck
+    the print is one dark band of hulls, quay and water;
+    the band is kept only inside a hull's outline (stern at the left, raked stem at the right), lifted to full ink
+    but for what the etcher varied in it, and the ship's lamps, the brightest points of the print, are left clear."""
+    L = source(image_id)
+    w, h = L.size
+    c = L.crop((int(w * box[0]), int(h * box[1]), int(w * box[2]), int(h * box[3])))
+    cw, ch = c.size
+    small = c.resize((cw // 8, ch // 8), Image.BILINEAR)
+    sky = small.filter(ImageFilter.MaxFilter(15)).filter(ImageFilter.GaussianBlur(8)).resize(c.size, Image.BICUBIC)
+    d = ImageChops.subtract(sky, c.filter(ImageFilter.MedianFilter(5)))
+    a = d.point([int(255 * max(0.0, min(1.0, (v - lo) / float(hi - lo))) ** 0.7) for v in range(256)])
+    a = drop_specks(a, 50, 60)
+    deck = ch * 0.812
+    hull = smooth_outline([(cw * 0.105, deck - ch * 0.012), (cw * 0.30, deck + ch * 0.004), (cw * 0.62, deck + ch * 0.004), (cw * 0.885, deck - ch * 0.03),
+                           (cw * 0.845, ch * 0.9), (cw * 0.79, ch * 0.985), (cw * 0.5, ch * 1.0), (cw * 0.2, ch * 0.985), (cw * 0.125, ch * 0.92)])
+    keep_ = Image.new("L", (cw, ch), 255)
+    dr = ImageDraw.Draw(keep_)
+    dr.rectangle([0, int(deck - ch * 0.03), cw, ch], fill=0)
+    dr.polygon(hull, fill=255)
+    dr.polygon([(cw * 0.80, ch * 0.5), (cw, ch * 0.42), (cw, ch), (cw * 0.9, ch), (cw * 0.885, deck - ch * 0.03)], fill=0)   # the quay
+    inside = Image.new("L", (cw, ch), 0)
+    ImageDraw.Draw(inside).polygon(hull, fill=255)
+    lifted = a.point([min(255, int(150 + v * 0.55)) for v in range(256)])
+    lamps = c.point([255 if v > 150 else 0 for v in range(256)]).filter(ImageFilter.MaxFilter(5))
+    a = Image.composite(ImageChops.subtract(lifted, lamps), a, inside.filter(ImageFilter.GaussianBlur(1.5)))
+    a = ImageChops.multiply(a, keep_.filter(ImageFilter.GaussianBlur(2)))
+    a = a.resize((width, round(ch * width / cw)), Image.LANCZOS)
+    im = Image.new("RGBA", a.size, (0, 0, 0, 0))
+    im.putalpha(a)
+    path = os.path.join(OUT, f"{name}.webp")
+    im.save(path, quality=90, alpha_quality=92, method=6, exact=False)
+    print(f"{name}.webp  {a.size[0]}x{a.size[1]}  {os.path.getsize(path) // 1024} KB")
+
+
 def grid(rng, size, cells):
     """Smooth random field, 0..255: a small grid of random greys, enlarged."""
     g = Image.new("L", (max(2, cells[0]), max(2, cells[1])))
@@ -308,15 +389,14 @@ spot("lugger", "port", (0.11, 0.63, 0.32, 0.85), 260, f=0.2, wipe=[("r", -0.1, -
 spot("rowers", "port", (0.35, 0.72, 0.47, 0.81), 150, f=0.22)
 spot("talkers", "waterfront", (0.07, 0.64, 0.35, 0.93), 300, wipe=[("e", 0.3, -0.3, 1.2, 0.27), ("r", 0.62, -0.1, 1.1, 0.33)])
 
+# The sign-in page's ship: the large three-master at anchor in Guérard's Basin at Dieppe (the footer's plate), as a
+# tone map. components/auth/dither.ts holds its proportions (960 x 681 of the scan) and where its lamps are.
+auth_ship("auth-ship", "1222c9b7-7114-2853-0b29-b942a2248d79", (0.345, 0.185, 0.665, 0.545), 480)
+
 # The ink of buttons and links: the sea of David Young Cameron's Robin Hood's Bay, 1907 (etching and drypoint).
-# `sea-ink` is the darkest water, in the plate's lower right corner, mirrored: the plate's own edge makes the
-# straight left side and foot, the words sit where the drypoint lines have run together (600 x 150 px of the scan),
-# and above and to the right the lines thin out as Cameron left them. `sea-water` is open water further up, cut close
-# so that single lines still show at the size of a word: lines with paper between them, for behind a link under
-# the pointer. app/coast.css places both by these measures.
+# `sea-water` is open water, cut close so that single lines still show at the size of a word: lines with paper
+# between them, for behind the words of a button or a link. app/coast.css places it.
 CAMERON = "6b04b9b9-7733-54ab-bb8b-74ecde3d6a88"
-passage("sea-ink", CAMERON, (2098, 1595, 2818, 1816), 432, flip=True, lo=0.5, hi=0.8, fill=0.5, thin=0.78,
-        body=(6, 65, 600, 150), right=114 / 720.0, top=60 / 221.0)
 passage("sea-water", CAMERON, (1800, 1508, 2180, 1600), 400, lo=0.46, hi=0.72, thin=0.85, left=0.2, right=0.34, top=0.3, bottom=0.3, trim=True)
 
 # Not from a drawing: a thin wash of watercolour whose colour has run to its edges, for the water under the bridge.

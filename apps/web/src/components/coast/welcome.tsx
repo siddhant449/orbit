@@ -24,14 +24,16 @@ const vars = (v: Record<string, string | number>) => v as CSSProperties;
 
 /**
  * How it works: five steps from a blank page to a published post. `mark` is the step's name on the strip of sea, and
- * `spot` is the small drawing that stands on the top edge of the step's sheet.
+ * `spot` is the small drawing that stands on the top edge of the step's sheet. `brief` says the same as `body` in
+ * fewer words: on a phone a step is one card of a row, and the whole card has to fit the screen.
  */
-const STEPS: Array<{ mark: string; when: string; title: string; body: string; sheet: ReactNode; spot?: SpotName; width?: string }> = [
+const STEPS: Array<{ mark: string; when: string; title: string; body: string; brief: string; sheet: ReactNode; spot?: SpotName; width?: string }> = [
   {
     mark: "Voice",
     when: "First",
     title: "Teach it your voice.",
     body: `Paste three to five posts you have written, or upload your LinkedIn export. ${BRAND} reads how you open, how long your sentences run and the words you never use. Set a rule once, no hashtags or no emoji, and every draft follows it.`,
+    brief: `Paste a few posts you have written. ${BRAND} learns how you open, and the words you never use.`,
     sheet: <VoiceSheet />,
     spot: "lantern",
     width: "clamp(80px, 7.4vw, 104px)",
@@ -41,6 +43,7 @@ const STEPS: Array<{ mark: string; when: string; title: string; body: string; sh
     when: "Then",
     title: "Give it your material.",
     body: `Save web pages and notes to your knowledge base, and tell ${BRAND} the facts that matter: who you write for, what you do, what you never say. It keeps them as memories and writes from them.`,
+    brief: `Save pages and notes, and tell ${BRAND} who you write for. It writes from what it knows about you.`,
     sheet: <MaterialSheet />,
     spot: "quay",
     width: "clamp(124px, 11.6vw, 164px)",
@@ -50,6 +53,7 @@ const STEPS: Array<{ mark: string; when: string; title: string; body: string; sh
     when: "Next",
     title: "Pick something worth saying.",
     body: `Each week ${BRAND} makes a fresh set of ideas from your own notes and your strategy. Keep the ones you like, hide the rest, and turn any of them into a draft.`,
+    brief: `Each week, fresh ideas from your own notes and strategy. Turn any of them into a draft.`,
     sheet: <IdeasSheet />,
     spot: "lugger",
     width: "clamp(112px, 10.4vw, 148px)",
@@ -59,6 +63,7 @@ const STEPS: Array<{ mark: string; when: string; title: string; body: string; sh
     when: "Together",
     title: "Write it as a conversation.",
     body: "Ask for a draft, choose between a few openings, and say what is off. You see the post as LinkedIn will show it, on a phone or a desktop, down to where \u201csee more\u201d cuts it.",
+    brief: `Ask for a draft, pick an opening and say what is off. You see it as LinkedIn will show it.`,
     sheet: <DraftSheet />,
     spot: "rowers",
     width: "clamp(104px, 9.6vw, 136px)",
@@ -68,6 +73,7 @@ const STEPS: Array<{ mark: string; when: string; title: string; body: string; sh
     when: "Last",
     title: "Publish it yourself.",
     body: `When it reads like you, copy it, publish it on LinkedIn and mark it as posted. ${BRAND} keeps every post, with its earlier versions.`,
+    brief: `When it reads like you, copy it, publish it on LinkedIn and mark it as posted.`,
     sheet: <FinalSheet />,
   },
 ];
@@ -143,7 +149,7 @@ export function Welcome() {
                 wrote them.
               </h1>
               <p className="type-lead mt-7 max-w-[44ch] text-text-2">{BRAND} learns your voice from your own writing and drafts LinkedIn posts you can stand behind.</p>
-              <div className="mt-14 flex flex-wrap items-center gap-x-12 gap-y-6">
+              <div className="mt-14 flex flex-wrap items-center gap-x-[clamp(18px,6vw,48px)] gap-y-6">
                 <StartButton />
                 <InkLink href="#how" look="line">
                   See how it works
@@ -227,7 +233,8 @@ export function Welcome() {
                   <div className={cn("lg:col-span-5", i % 2 === 1 && "lg:order-2 lg:col-start-8")} data-reveal>
                     <p className="type-hand text-accent-text">{s.when}</p>
                     <h3 className="type-page-title mt-1 text-text">{s.title}</h3>
-                    <p className="type-lead mt-5 max-w-[42ch] text-text-2">{s.body}</p>
+                    <p className="type-lead mt-5 max-w-[42ch] text-text-2 max-sm:hidden">{s.body}</p>
+                    <p className="type-lead text-text-2 sm:hidden">{s.brief}</p>
                   </div>
                   <div className={cn("coast-step__pic relative lg:col-span-6", i % 2 === 1 ? "lg:order-1" : "lg:col-start-7", s.spot && "sm:mt-20 lg:mt-0")} data-reveal style={vars({ "--reveal-delay": "120ms" })}>
                     {s.spot && <Spot name={s.spot} width={s.width ?? "120px"} reveal={false} className={cn("!absolute bottom-[calc(100%-9px)] max-sm:!hidden", i % 2 === 1 ? "left-[9%]" : "right-[9%]")} />}
